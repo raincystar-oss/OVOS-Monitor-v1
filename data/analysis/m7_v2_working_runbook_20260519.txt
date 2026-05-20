@@ -1,0 +1,325 @@
+Рабочая инструкция по M7 v2
+Дата: 2026-05-19
+
+Назначение
+----------
+Практический справочник команд для запуска M7 v2 в рабочем/пилотном режиме.
+
+
+Рабочая папка
+-------------
+Использовать эту папку:
+
+cd /d D:\Python_Projects\OVOS_Monitoring\OVOS_work_0506
+
+Использовать конфиг:
+
+config/config.m7_v2_llm.yaml
+
+Архитектурный конфиг ожидает:
+- Weaviate доступен по URL из config.weaviate.url, сейчас http://localhost:8080;
+- Ollama доступна по http://localhost:11434, если включены LLM-вызовы;
+- retrieval backend = weaviate;
+- профиль SourceChunk = local_v3_controlled.
+
+
+0. Краткий справочник production-команд
+---------------------------------------
+Все команды выполнять из рабочей папки:
+
+cd /d D:\Python_Projects\OVOS_Monitoring\OVOS_work_0506
+
+Проверка доступности окружения:
+
+curl http://localhost:11434/api/tags
+curl http://localhost:8080/v1/meta
+
+Отчет очереди M7 v2 перед запуском LLM:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-queue --m7-review-output data/analysis/m7_v2_queue_report.xlsx
+
+Обычный production-запуск M7 v2 только по pending-кейсам:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --m7-v2-profile local_economy --m7-v2-batch-size 5 --m7-v2-pending-only
+
+Создать/обновить чанки по выбранным кейсам:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-chunks --announcement-ids 16,69,190,320,767 --m7-v2-max-cases 5
+
+Индексировать чанки по выбранным кейсам:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-index --announcement-ids 16,69,190,320,767 --m7-index-limit 1000
+
+Пересобрать только выбранные кейсы:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --announcement-ids 16,69,190,320,767 --m7-v2-profile local_economy --m7-v2-force-rebuild --m7-v2-batch-size 5
+
+Полный пересбор всех eligible-кейсов:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --m7-v2-profile local_economy --m7-v2-rebuild-all --m7-v2-confirm-large-run
+
+Важно:
+- обычный production-запуск не пересобирает ready-кейсы;
+- полный пересбор невозможен без явного --m7-v2-rebuild-all;
+- широкий локальный LLM-запуск больше 10 кейсов требует --m7-v2-confirm-large-run;
+- cache-only использовать только для отладки после реального LLM-запуска.
+
+
+1. Базовые проверки доступности
+-------------------------------
+Проверить параметры командной строки:
+
+python main.py --help
+
+Проверить Ollama:
+
+curl http://localhost:11434/api/tags
+
+Проверить Weaviate:
+
+curl http://localhost:8080/v1/meta
+
+Если Weaviate открыт через ngrok, нужно обновить URL в конфиге или передать
+актуальный URL тем способом, который используется в текущем запуске.
+Не запускать полное индексирование, пока проверка Weaviate не проходит.
+
+
+2. Создание / обновление SourceChunks
+-------------------------------------
+Запуск по одному кейсу:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-chunks --announcement-ids 16 --m7-v2-max-cases 1
+
+Малый батч:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-chunks --announcement-ids 16,69,190,320,767 --m7-v2-max-cases 5
+
+Примечания:
+- этот этап берет доступный распарсенный текст документов и создает версионированные SourceChunks;
+- также на этом этапе оценивается соответствие материалов проекту;
+- material mismatch нельзя игнорировать: такие кейсы дальше должны идти как
+  site-metadata-only карточки со статусом failed_material_mismatch.
+
+
+3. Индексирование SourceChunks в Weaviate
+-----------------------------------------
+Ограниченный запуск по одному кейсу:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-index --announcement-ids 16 --m7-index-limit 100
+
+Малый батч:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-index --announcement-ids 16,69,190,320,767 --m7-index-limit 1000
+
+Принудительное переиндексирование использовать только при необходимости:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-index --announcement-ids 16 --m7-index-force
+
+Примечания:
+- полное переиндексирование может быть медленным, потому что для многих чанков создаются embeddings;
+- сначала использовать малые батчи;
+- если индексирование падает с ошибкой Ollama /api/embeddings 404, значит embedding model/API недоступны в текущей настройке Ollama;
+- если Weaviate возвращает ошибки подключения, сначала проверить Docker/ngrok/URL.
+
+
+4. Сборка карточек M7 v2 и evidence pack
+----------------------------------------
+Перед запуском LLM рекомендуется сначала сформировать отчет очереди:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-queue --m7-review-output data/analysis/m7_v2_queue_report.xlsx
+
+Отчет по выбранным кейсам:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-queue --announcement-ids 16,69,190,320,767 --m7-review-output data/analysis/m7_v2_queue_report_selected.xlsx
+
+В отчете смотреть:
+- m7_queue_status: что M7 считает состоянием кейса;
+- m7_next_action: что нужно сделать дальше;
+- card_status / answer_pack_status: есть ли уже результаты M7 v2;
+- material_identity_status: совпадают ли материалы с проектом;
+- source_profile_status: готовы ли чанки и индексирование;
+- active_profile_chunks / indexed_active_profile_chunks: хватает ли данных для retrieval.
+- indexed_active_profile_ratio: доля проиндексированных чанков активного профиля;
+- indexing_warning: partial_indexing_allowed означает, что часть чанков не проиндексирована,
+  но доля индексирования достаточна для запуска M7.
+
+Обычный production-запуск: pending-only build.
+Эта команда обрабатывает только те кейсы, по которым еще нет одновременно
+ProjectCard v2 и AnswerEvidencePack. Готовые кейсы пропускаются автоматически.
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --announcement-ids 16,69,190,320,767 --m7-v2-profile local_economy --m7-v2-max-cases 5
+
+То же самое через явный batch-size alias:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --announcement-ids 16,69,190,320,767 --m7-v2-profile local_economy --m7-v2-batch-size 5 --m7-v2-pending-only
+
+Принудительный пересбор выбранных кейсов.
+Использовать только если существующие результаты M7 v2 по этим кейсам нужно заменить:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --announcement-ids 16,69,190,320,767 --m7-v2-profile local_economy --m7-v2-force-rebuild --m7-v2-max-cases 5
+
+Полный пересбор всех eligible-кейсов.
+Использовать только осознанно. С локальной Ollama такой запуск может идти долго:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --m7-v2-profile local_economy --m7-v2-rebuild-all --m7-v2-confirm-large-run
+
+Широкий локальный LLM-запуск.
+Если выбрано больше 10 кейсов для local_economy/local_extended и LLM включена,
+запуск будет остановлен без явного подтверждения. Для осознанного широкого запуска:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --m7-v2-profile local_economy --m7-v2-max-cases 25 --m7-v2-confirm-large-run
+
+Cache-only повторный запуск для отладки после того, как ответы LLM уже были получены:
+
+python main.py --config config/config.m7_v2_llm.yaml --stage m7-v2-build --announcement-ids 16,69,190,320,767 --m7-v2-profile local_economy --m7-v2-max-cases 5 --m7-v2-cache-only
+
+Важно:
+- обычный m7-v2-build по умолчанию работает как pending-only;
+- --m7-v2-pending-only можно указывать явно для читаемости команды, но это поведение уже является default;
+- --m7-v2-batch-size является алиасом --m7-v2-max-cases для production-batch запуска m7-v2-build;
+- --m7-v2-force-rebuild требует --announcement-ids, кроме случая, когда также используется --m7-v2-rebuild-all;
+- --m7-v2-rebuild-all нельзя совмещать с --announcement-ids;
+- локальный LLM-запуск больше 10 выбранных кейсов требует --m7-v2-confirm-large-run;
+- cache-only не является production-проверкой стабильности LLM;
+- cache-only использовать только для повторяемой отладки после того, как хотя бы один реальный LLM-ответ уже закэширован;
+- большие наборы запускать батчами по 3-5 кейсов;
+- если процесс долго молчит, сначала проверить активность Python/Ollama, не запуская второй полный прогон параллельно.
+
+
+5. Отчеты качества
+------------------
+Сравнение с gold-разметкой для 25 проверенных кейсов:
+
+python tools/analyze_m7_v2_production_gold_metrics.py
+
+Диагностика слоя ошибок:
+
+python tools/diagnose_m7_v2_card_error_layers.py --output data/analysis/m7_v2_card_error_layer_diagnosis_25gold_manual_check.xlsx
+
+Экспорт card field trace:
+
+python tools/export_m7_v2_card_field_trace.py --announcement-ids 16,69,190,320,767 --output data/analysis/m7_v2_card_field_trace_manual_check.xlsx
+
+Основные выходные таблицы:
+- project_cards_v2: итоговые поля карточки проекта;
+- evidence_items: цитаты card_evidence и answer_evidence;
+- answer_evidence_packs / answer_evidence_pack_topics: пакеты контекста для ответов;
+- m7_v2_card_field_trace: кандидаты retrieval, статус LLM/cache, путь валидации.
+
+
+6. Как интерпретировать статусы
+-------------------------------
+Статусы очереди M7 v2:
+
+ready_skip:
+- по кейсу уже есть ProjectCard v2 и AnswerEvidencePack;
+- обычный production-запуск должен пропустить такой кейс.
+
+pending_build:
+- по кейсу есть входные данные, но еще нет готовой карточки или evidence pack;
+- обычный production-запуск должен обработать такой кейс.
+
+pending_retry:
+- предыдущий M7 v2 результат был технически неполным и допускает повторную попытку;
+- такой кейс можно обработать повторно без полного rebuild-all.
+
+blocked_material_mismatch:
+- материалы не совпали с проектом;
+- M7 не должен делать нормальное извлечение фактов из этих документов;
+- допускается только техническая карточка failed_material_mismatch на основе метаданных сайта.
+- этот статус имеет приоритет над profile_gap / indexing_failed: если материалы не совпали,
+  M7 не пытается чинить extraction и не использует эти документы как источник фактов;
+- если раньше была обычная карточка, но затем material_identity_status стал mismatch,
+  обычный pending-only запуск заменит ее на failed_material_mismatch;
+- если failed_material_mismatch уже создан, кейс считается готовым техническим результатом
+  и пропускается до исправления материалов на предыдущих этапах.
+
+blocked_no_chunks:
+- нет пригодных SourceChunks;
+- нужно вернуться к созданию чанков/парсингу материалов.
+
+blocked_indexing_failed:
+- чанки есть, но они не проиндексированы для retrieval;
+- нужно выполнить или исправить m7-index.
+- для Weaviate M7 требует, чтобы было проиндексировано не менее 80% чанков активного профиля;
+- если индексировано 80-99%, M7 может продолжать работу, но в отчете очереди будет indexing_warning = partial_indexing_allowed.
+
+blocked_profile_gap:
+- есть несоответствие между доступными материалами и активным SourceChunk-профилем;
+- нужно пересоздать чанки для активного профиля и затем переиндексировать.
+
+Статусы карточек и evidence pack:
+
+verified:
+- заполнено и подтверждено достаточно ключевых полей.
+
+partial:
+- карточка пригодна для использования, но часть полей отсутствует или является optional.
+
+needs_review:
+- есть конфликты, слабая уверенность или неподтвержденные метаданные.
+
+failed_material_mismatch:
+- скачанные материалы не соответствуют проекту ОВОС;
+- project_name/customer могут быть заполнены только из метаданных сайта;
+- evidence из скачанных документов нельзя использовать как подтвержденные данные проекта.
+
+failed_source_profile_gap:
+- SourceChunks отсутствуют, есть только legacy chunks или чанки не проиндексированы для активного профиля;
+- перед оценкой качества извлечения нужно создать чанки и/или выполнить индексирование.
+
+
+7. Операционные проверки качества для пилотного режима
+------------------------------------------------------
+Перед тем как считать батч пригодным:
+- m7-v2-build завершился с errors=0;
+- profile_gap_unresolved=0 для кейсов, по которым ожидаются материалы;
+- кейсы с material mismatch отделены от обычной статистики качества;
+- project_cards_v2 есть для каждого выбранного кейса;
+- answer_evidence_packs есть для каждого выбранного кейса;
+- card_field_trace есть для каждого выбранного кейса и поля;
+- для терминальных проектов сначала проверяются port и object_type.
+
+Рабочие поля метрик:
+- project_name;
+- customer;
+- port;
+- object_type;
+- work_type;
+- cargo_type;
+- total_capacity;
+- cargo_capacities.
+
+Справочное поле:
+- object_location. Оно не должно блокировать карточку, если port определен корректно.
+
+
+8. Типичные проблемы
+--------------------
+Weaviate недоступен:
+- проверить Docker compose stack;
+- проверить http://localhost:8080/v1/meta или текущий ngrok URL.
+
+Ollama недоступна:
+- проверить http://localhost:11434/api/tags;
+- проверить, что настроенная chat-модель существует.
+
+Ошибка embedding endpoint/model:
+- проверить embedding model в config.ollama.embedding_model;
+- скачать/установить embedding model при необходимости;
+- не запускать большое индексирование, пока один малый кейс не индексируется успешно.
+
+profile_gap:
+- запустить m7-v2-chunks для кейса;
+- запустить m7-index для кейса;
+- повторно запустить m7-v2-build.
+
+failed_material_mismatch:
+- не настраивать правила извлечения по этому кейсу;
+- проверить выбор ссылки на материалы в M4/M5/M6;
+- если пользователь знает правильную ссылку, обрабатывать это через ручной поток корректировки материалов.
+
+LLM-запуск идет слишком медленно:
+- остановиться после текущего малого батча;
+- повторить запуск на меньшем количестве кейсов;
+- использовать cache-only только после того, как был получен и закэширован реальный LLM-ответ.

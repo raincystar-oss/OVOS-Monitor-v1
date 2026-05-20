@@ -1,0 +1,9 @@
+PyYAML==6.0.2
+requests==2.32.3
+beautifulsoup4==4.12.3
+pypdf==5.1.0
+fastapi==0.116.1
+uvicorn==0.35.0
+openpyxl==3.1.5
+pyinstaller==6.16.0
+pymorphy3==2.0.2

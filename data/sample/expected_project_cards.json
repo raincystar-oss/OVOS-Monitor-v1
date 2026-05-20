@@ -1,0 +1,94 @@
+[
+  {
+    "project_id": "sample_terminal_001",
+    "announcement_id": 900001,
+    "project_name": {
+      "value": "Реконструкция зернового терминала в морском порту Азов",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_project_name"]
+    },
+    "customer": {
+      "value": "ООО \"Пример Терминал\"",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_customer"]
+    },
+    "port_or_location": {
+      "value": "Азов",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_port"]
+    },
+    "object_type": {
+      "value": "terminal_complex",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_object_type"]
+    },
+    "work_type": {
+      "value": "reconstruction",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_work_type"]
+    },
+    "cargo_type": {
+      "value": ["зерновые грузы"],
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_cargo"]
+    },
+    "total_capacity": {
+      "value": "1200",
+      "unit": "тыс. т/год",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_001_capacity"]
+    },
+    "cargo_capacities": [
+      {
+        "cargo": "зерновые грузы",
+        "value": "1200",
+        "unit": "тыс. т/год",
+        "confidence": "high",
+        "evidence_refs": ["sample_ev_001_capacity"]
+      }
+    ],
+    "status": "verified"
+  },
+  {
+    "project_id": "sample_dredging_001",
+    "announcement_id": 900002,
+    "project_name": {
+      "value": "Выполнение ремонтного дноуглубления на подходном канале морского порта Темрюк",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_002_project_name"]
+    },
+    "customer": {
+      "value": "ФГУП \"Росморпорт\"",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_002_customer"]
+    },
+    "port_or_location": {
+      "value": "Темрюк",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_002_port"]
+    },
+    "object_type": {
+      "value": "dredging_area",
+      "confidence": "high",
+      "evidence_refs": ["sample_ev_002_object_type"]
+    },
+    "work_type": {
+      "value": "current_activity",
+      "confidence": "medium",
+      "evidence_refs": ["sample_ev_002_work_type"]
+    },
+    "cargo_type": {
+      "value": [],
+      "confidence": "not_applicable",
+      "evidence_refs": ["sample_ev_002_no_cargo"]
+    },
+    "total_capacity": {
+      "value": null,
+      "unit": null,
+      "confidence": "not_applicable",
+      "evidence_refs": ["sample_ev_002_no_cargo"]
+    },
+    "cargo_capacities": [],
+    "status": "verified"
+  }
+]

@@ -1,0 +1,220 @@
+sources:
+  - name: "o-v-o-s"
+    base_url: "https://o-v-o-s.ru"
+    list_path: "/"
+    pagination_path: "/page/{page}/"
+    max_pages: 20
+
+schedule:
+  crawl_cron: "0 6 * * *"
+  detail_cron: "30 6 * * *"
+  download_cron: "0 7 * * *"
+  sweep_cron: "0 8 * * 1"
+  detail_batch_size: 100
+  # Keep null for normal dynamic M4 selection; set a path only for ad-hoc fixed-batch tests.
+  detail_fixed_batch_file: null
+  crawl_mode: "incremental"
+  crawl_always_scan_pages: 3
+  crawl_stop_after_known_pages: 2
+  detail_recheck_interval_hours: 72
+  detail_recheck_recent_days: 45
+
+http:
+  timeout_sec: 8
+  max_retries: 1
+  backoff_sec: 0.5
+  user_agent: "OVOSMonitorBot/0.1 (+local)"
+  page_sleep_sec: 0.3
+  stop_after_empty_pages: 2
+  verify_ssl: true
+  insecure_domains:
+    - "www.surgutneftegas.ru"
+    - "spn.sev.gov.ru"
+    - "xn--h1aeficgdi.xn--80akxamidgr5f.xn--p1ai"
+
+download:
+  strategy: "hybrid"
+  event_delay_days: 0
+  periodic_days: 7
+  batch_size: 10
+  retry_base_hours: 24
+  max_retries: 5
+  max_links_per_page: 5
+  max_file_mb: 50
+  max_goal_file_mb: 200
+  yandex_browser_enabled: true
+  yandex_browser_use_as_primary: true
+  yandex_parallel_enabled: true
+  yandex_browser_family: "chrome"
+  yandex_browser_headed: true
+  yandex_browser_timeout_sec: 45
+  yandex_browser_profile_dir: "data/browser/yandex_profile"
+  yandex_browser_cdp_url: "http://127.0.0.1:9222"
+  yandex_browser_auto_launch: true
+  yandex_browser_debug_port: 9333
+  yandex_browser_binary_path: "D:/Tools/chrome-for-testing-stable/148.0.7778.167/chrome-win64/chrome.exe"
+  yandex_browser_autolaunch_profile_dir: "data/browser/autostart_profile"
+  yandex_chromedriver_path: "D:/Tools/chrome-for-testing-stable/148.0.7778.167/chromedriver-win64/chromedriver.exe"
+  yandex_pause_sec: 30.0
+  yandex_captcha_stop_after: 2
+  yandex_max_candidates_per_run: 5
+  yandex_retry_base_hours: 24
+  yandex_ui_retry_attempts: 2
+  yandex_worker_fail_on_error: true
+
+ui:
+  host: "127.0.0.1"
+  port: 8090
+
+fallback:
+  discovery_enabled: true
+  generic_discovery_enabled: false
+  enable_admin_search: true
+  enable_executor_search: true
+  enable_customer_search: true
+  # Reserved flag: external web-search fallback is not implemented yet.
+  enable_web_search: false
+  disable_retries_for_discovery: false
+  verify_ssl_for_discovery: false
+  score_threshold: 0.1
+  force_discovery_even_if_materials_url_present: true
+  discovery_recent_days: null
+  max_candidates: 3
+  timeout_sec: 8
+  max_pages_per_domain: 3
+  region_admin_sites_file: "region_admin_sites.yaml"
+  snapshots_enabled: true
+  snapshots_file: "data/snapshots/snapshots.yaml"
+  snapshots_prefer_local: true
+
+filters:
+  date_from: null
+  date_to: null
+  regions_include: []
+  regions_exclude: []
+  customers_whitelist: []
+  customers_blacklist: []
+  keywords_include: []
+  keywords_exclude: []
+  keywords_file: "filters_keywords.yaml"
+
+paths:
+  root_download_dir: "data/downloads"
+  archive_log_dir: "data/archive_logs"
+  extracted_dir: "data/extracted"
+  sqlite_path: "data/state/ovos_monitor.db"
+  logs_dir: "data/logs"
+  export_dir: "data/exports"
+
+document_rules:
+  min_pages_pdf: 3
+  exclude_keywords:
+    - "рекультивация"
+    - "фоновое состояние"
+    - "биоразнообразие"
+  include_keywords:
+    - "терминал"
+    - "порт"
+    - "причал"
+    - "склад"
+    - "логист"
+    - "транспортн"
+    - "инфраструктур"
+  keyword_weights:
+    "терминал": 2.5
+    "порт": 2.0
+    "причал": 2.0
+    "склад": 1.2
+    "логист": 1.2
+    "инфраструктур": 1.5
+  test_mode_exclude_rename: true
+  chunk_size: 800
+  chunk_overlap: 150
+  relevance_threshold: 1.0
+  cheap_first_pages: 2
+  cheap_scan_toc_pages: 10
+  max_relevant_pages: 12
+  llm_scoring_enabled: true
+  llm_score_weight: 1.0
+  llm_timeout_sec: 30
+  enable_lemmatization: true
+
+weaviate:
+  # If Python runs on the same machine as Docker, keep localhost.
+  # If you use a public tunnel or remote Weaviate instance, replace this URL locally.
+  url: "http://localhost:8080"
+  collection: "OvosDocuments"
+  source_chunk_collection: "OvosSourceChunk"
+  schema: "default"
+
+ollama:
+  url: "http://localhost:11434"
+  embedding_model: "nomic-embed-text"
+  chat_model: "qwen2.5:7b"
+
+m4_llm_fallback:
+  enabled: true
+  provider: "ollama"
+  model: "llama3.1:8b"
+  timeout_sec: 30
+  min_confidence: 0.6
+  max_candidates: 12
+  max_page_links: 12
+  max_page_text_chars: 6000
+  openai_base_url: "https://api.openai.com/v1"
+  openai_api_key_env: "OPENAI_API_KEY"
+  ollama_url: "http://localhost:11434"
+
+m7_llm_reconciliation:
+  enabled: false
+  provider: "ollama"
+  model: "llama3.1:8b"
+  timeout_sec: 180
+  max_candidate_facts: 300
+  max_supporting_fragments: 40
+  openai_base_url: "https://api.openai.com/v1"
+  openai_api_key_env: "OPENAI_API_KEY"
+  ollama_url: "http://localhost:11434"
+
+m7_llm_extraction:
+  enabled: true
+  provider: "ollama"
+  model: "llama3.1:8b"
+  timeout_sec: 300
+  max_output_tokens: 512
+  card_max_output_tokens: 512
+  answer_max_output_tokens: 768
+  context_tokens: 4096
+  max_retries: 1
+  warmup_enabled: true
+  warmup_timeout_sec: 60
+  prompt_version: "m7_v2_extract_v6"
+  cache_enabled: true
+  ollama_url: "http://localhost:11434"
+  openai_base_url: "https://api.openai.com/v1"
+  openai_api_key_env: "OPENAI_API_KEY"
+
+m7_retrieval:
+  # M7 v2 architecture mode uses Weaviate over versioned SourceChunks.
+  # Use OVOS_M7_RETRIEVAL_BACKEND=sqlite only for local debug/fallback checks.
+  backend: "weaviate"
+  query_config_path: "config/m7_v2_retrieval_queries.yaml"
+  allow_sqlite_fallback: false
+  weaviate_query_limit_multiplier: 4
+
+m7_source_chunks:
+  chunking_profile: "local_v3_controlled"
+  embedding_version: "nomic-embed-text"
+  controlled_mode: true
+  # Architecture-mode chunks are indexed into a separate collection, so the old
+  # local_v2/OvosSourceChunkLocalV2 index remains available for comparison.
+  source_chunk_collection: "OvosSourceChunkLocalV3Controlled"
+  target_chars: 950
+  max_chars: 1600
+  min_merge_chars: 280
+  long_paragraph_split_chars: 2200
+  table_max_chars: 4000
+  table_row_group_chars: 3200
+  title_page_max_chars: 2200
+  toc_max_chars: 4000
+  include_section_path_in_text: true

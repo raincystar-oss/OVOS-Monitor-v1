@@ -1,0 +1,14 @@
+include_keywords:
+  title: []
+  customer: []
+  content: []
+
+exclude_keywords:
+  title: []
+  customer: []
+  content: []
+
+weights:
+  terminal: 2.0
+  infrastructure: 1.5
+  logistics: 1.2

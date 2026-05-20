@@ -1,0 +1,1928 @@
+M7 LLM/RAG CARD AND EVIDENCE ARCHITECTURE
+Date: 2026-05-11
+Status: agreed working architecture, to be refined during implementation
+
+1. Goal
+
+Build a new M7 pipeline for OVOS project cards and evidence packs from already parsed PDF text.
+
+Main pipeline:
+
+source texts / document fragments
+  -> SourceChunk creation
+  -> metadata enrichment
+  -> Weaviate indexing
+  -> retrieval by card field and evidence topic
+  -> LLM extraction
+  -> validation
+  -> normalization
+  -> EvidenceItems
+  -> ProjectCard + AnswerEvidencePack
+
+Core principle:
+
+The card does not replace source chunks.
+Evidence does not replace source chunks.
+All SourceChunks remain available for later RAG search and answer generation.
+
+Text hygiene principle:
+- examples, headings, query strings, and field descriptions in this architecture should be kept in normalized UTF-8 form;
+- legacy garbled examples caused by encoding artifacts are not normative and should be cleaned before implementation references are copied into code or prompts.
+
+
+1A. Reuse of the Existing Pipeline
+
+The new architecture is not a full rewrite from raw PDFs.
+It should reuse the useful parts of the current M4/M5/M6/M7 pipeline and replace only the weak parts of M7 that try to convert text directly into a full project card by rules.
+
+Already available / reused blocks:
+
+M4 link discovery and preliminary material classification:
+- reuse URL, link title, surrounding page context, announcement_id, and source website metadata;
+- reuse preliminary material labels only as weak signals;
+- do not trust link/file name classification as final document classification.
+
+M5/M6 download and storage:
+- reuse downloaded files and existing storage layout;
+- reuse file_id / file path / announcement_id relationships;
+- keep current download validation and duplicate handling where it already works.
+
+Current text parsing / extraction layer:
+- reuse already parsed txt files where they exist;
+- reuse PDF/DOCX parsing mechanisms where txt is missing;
+- do not re-parse PDFs unnecessarily if a good text representation already exists;
+- keep the ability to re-parse specific files when text is missing, corrupted, or OCR quality is insufficient.
+
+Current document classification logic:
+- reuse document_set_type and document_role_rank as initial metadata;
+- reuse current rules for PZ/PZU/TX/OVOS/OOS/business justification/PLARN-LARN detection;
+- normalize legacy labels into a smaller target dictionary:
+  - pzu1/pzu2 -> pzu;
+  - oos/moos/pmoos -> oos;
+  - plrn/plarn/larn/mlrn -> plarn_larn;
+  - vbr/ovvbr/ohd/eohd/pb/gchs/tbe/navigation_safety/graphics/calculations and similar side materials -> other_specialized;
+- treat these labels as metadata and ranking signals, not as hard final truth;
+- add a review/override mechanism when an old EXCLUDE or low-priority mark conflicts with current document content.
+
+Current relevant fragment extraction:
+- reuse existing document_fragments as candidate hints;
+- reuse section-heading logic, topic rules, table detection, and exclusions where they work;
+- do not treat existing document_fragments as the final evidence pack;
+- use them to mark which source chunks are likely important, which sections should be boosted, and which current rules need correction.
+
+Blocks to modify:
+
+Document classification:
+- make classification multi-signal: M4 title/url/context + first page + table of contents + internal headings + file name as auxiliary signal;
+- preserve low-priority classes such as PLARN/LARN instead of deleting them from analysis;
+- do not exclude environmental justification materials from card/evidence extraction; mark them as environmental_justification and interpret carefully.
+
+Relevant fragment extraction:
+- change its role from "final selection of facts" to "section and topic hinting";
+- split broad relevant fragments into smaller SourceChunks;
+- add metadata to every derived chunk: document role, section path, chunk kind, topic hint, extraction source, and quality flags;
+- keep table chunks with captions/headers instead of isolated table rows where context is needed.
+
+Project card extraction:
+- remove dependence on regex-only extraction as the main path;
+- keep regex/rules for cleaning, normalization, validation, capacity/unit checks, and conflict detection;
+- move non-short descriptive information out of the card into answer_evidence.
+
+Blocks to add:
+
+SourceChunk builder:
+- builds controlled chunks from parsed text and/or current document_fragments;
+- preserves section structure, page references when available, and document metadata;
+- stores the provenance of each chunk: parsed text, legacy fragment layer, or dedicated table extraction.
+
+Metadata enrichment:
+- attaches document-level metadata from M4/M5/M6/M7;
+- attaches section-level metadata from headings/table of contents;
+- attaches chunk-level metadata: chunk_kind, topic_hint, extraction_source, and quality flags;
+- attaches ranking hints for retrieval, but does not make final factual decisions.
+
+Weaviate indexing:
+- indexes all usable SourceChunks for a project;
+- supports filtering by announcement_id;
+- supports retrieval by card field and answer evidence topic.
+
+M8 migration note:
+- the current codebase has a separate M8 Weaviate indexer that indexes extracted text with simple chunks;
+- in the new architecture, SourceChunk creation and SourceChunk indexing move into M7;
+- the current M8 should be treated as legacy/transitional until the new M7 indexing path is implemented and verified;
+- M8 may later be simplified, repurposed, or removed, but that decision is outside v1 implementation;
+- new card/evidence extraction must use the M7 SourceChunk index, not the old M8 simple extracted-text chunks.
+
+LLM extraction:
+- extracts values from retrieved candidate chunks;
+- always returns source_id and quote;
+- does not assemble the final card directly.
+
+Validator and normalizer:
+- checks JSON, source_id, quote existence, field compatibility, capacity units, conflicts, and allowed enum values;
+- creates valid EvidenceItems only when evidence can be traced back to source text.
+
+Card and evidence assembler:
+- builds the short ProjectCard from valid card_evidence only;
+- builds a broader AnswerEvidencePack from meaningful descriptive chunks;
+- preserves candidate conflicts and needs_review states instead of hiding them.
+
+
+2. SourceChunk Strategy
+
+Current document_fragments must not be treated as final evidence.
+They may be used as one input source, but the new architecture should create a controlled chunk layer.
+
+Preferred source:
+- parsed document text from current M7 / extracted txt / document_texts;
+- existing document_fragments may be reused as hints, but not as the only source.
+
+Reason:
+- existing document_fragments contain useful M7 section selection;
+- but they also inherit current M7 mistakes: missed sections, too short fragments, too broad fragments, wrong topic labels.
+
+Recommended use of current document_fragments:
+- if a current fragment is meaningful and not too broad, convert it to one or several SourceChunks;
+- if a current fragment is only a heading, table of contents row, or broken OCR line, keep it only as a navigation/diagnostic hint, not as evidence;
+- if a current fragment is too large, split it into paragraph/table chunks and preserve only the resulting chunk lineage in local logs if needed;
+- if current fragment topic is plausible, store it as topic_hint, not as final topic;
+- if current fragment was excluded by old test-time labels, re-check against current document classification rules before dropping it;
+- if an important section is discovered from the table of contents but has no current fragment, create SourceChunks from the corresponding parsed text section.
+
+Metadata enrichment means:
+- document metadata: document_type, document_set_type, document_role_rank, file_name, URL/context signals where available;
+- structure metadata: normalized section_path, page_start, page_end;
+- chunk metadata: chunk_kind, topic_hint, extraction_source, chunk_hash, text_quality_flags;
+- retrieval metadata: boosts/penalties used during search, for example primary document boost, title page boost for identity fields, table boost for capacity/cargo tables, toc penalty for final evidence.
+
+Metadata enrichment does not mean:
+- deciding the final card value;
+- treating a topic_hint as a proven fact;
+- excluding a document only because an old file name or previous test label says EXCLUDE.
+
+Recommended chunking:
+
+For text:
+- base unit: paragraph or small group of connected paragraphs;
+- keep chunks inside one section; do not merge across section boundaries;
+- merge very short paragraphs under 250-300 characters with adjacent paragraphs from the same section;
+- split long paragraphs over 1800-2500 characters by sentence;
+- preserve normalized section_path for every chunk.
+
+For tables:
+- store tables as table chunks, not as isolated rows when row meaning depends on header;
+- if table is small, keep whole table in one chunk up to about 3000-4000 characters;
+- if table is large, split into row groups and repeat table header in each chunk;
+- preserve table caption, repeated header, and section_path by embedding them into the chunk text rather than into separate structured fields in the first implementation.
+
+Table extraction v1 decision:
+- v1 must support table-aware chunking, but does not require a full structured table extractor;
+- table content should be available as chunk_kind = table for retrieval, LLM extraction, validation, review, and downstream answer evidence;
+- table caption/header should be embedded directly into text in v1;
+- table rows should not be isolated when they lose meaning without repeated header/caption;
+- table chunks should receive retrieval boost for capacity, cargo, cargo_capacities, berths, warehouses, equipment, and similar table-friendly topics;
+- structured table fact extraction is allowed only when row/header relations are clear and validation can prove the extracted value;
+- if a table is captured from ordinary parsed text or legacy fragments, use extraction_source = parsed_text or legacy_fragment;
+- use extraction_source = table_extractor only when a dedicated table extraction path actually captures the table better than ordinary parsed text;
+- table_extractor is an optional/future enhancement, not a blocker for v1.
+
+For title pages:
+- create title_page_chunk separately;
+- useful for project title, customer, designer/developer, document identity.
+
+For table of contents:
+- create toc_chunk separately;
+- use for document structure discovery and section navigation;
+- do not use toc_chunk as final card evidence except for document structure diagnostics.
+
+Recommended chunk sizes:
+- card extraction chunks: 500-1500 characters;
+- answer evidence chunks: 1000-3000 characters;
+- table chunks: up to 4000 characters with header.
+
+Chunk regime decision:
+- there is one canonical SourceChunk layer for both card extraction and answer evidence;
+- answer evidence may use grouping/windowing of neighboring chunks from the same file_id and section_path when a broader descriptive context is needed;
+- the system should not build and maintain two separate physical chunk stores for card and answer evidence.
+
+Windowing/grouping decision:
+- physical storage keeps only canonical SourceChunks; grouped windows are temporary retrieval-time context objects, not persisted as new chunks;
+- ProjectCard evidence stays strict: one EvidenceItem should point to one primary source_id and one quote that is directly found in that source chunk;
+- answer_evidence may use a grouped retrieval window made from neighboring SourceChunks in the same file_id and section_path;
+- for answer_evidence, EvidenceItem keeps one primary source_id for the main quote and may also keep context_source_ids for neighboring chunks used as context;
+- quote validation remains strict: the quote must be found in at least one referenced SourceChunk;
+- brief may use the grouped window, but only facts present inside that small window may be included;
+- grouped windows must not be used to create broad free summaries of a whole document or project.
+
+Windowing/grouping v1 rules:
+- default answer_evidence window is the matched SourceChunk plus at most one previous and one next neighboring SourceChunk;
+- neighboring chunks may be included only when they have the same announcement_id, file_id, and section_path;
+- the window must not cross section boundaries or merge unrelated headings;
+- if section_path is missing, windowing should be conservative: use only directly adjacent chunks from the same file_id and keep the window small;
+- grouped window size should use max_window_chars from the active model profile;
+- larger windows may be allowed only in cloud-model mode, but should still remain topic-local and section-local;
+- primary source_id should be the SourceChunk containing the main quote;
+- if a useful answer requires quotes from multiple chunks, create multiple EvidenceItems instead of one stitched quote;
+- composite quotes stitched from several chunks are not allowed in v1;
+- context_source_ids are for traceability and context reconstruction, not for weakening quote validation.
+
+Model mode and future chunk evolution:
+- the first implementation is optimized for local-model mode on constrained hardware, including machines with about 16 GB VRAM;
+- local/cloud differences should be controlled through model profiles, not through a second canonical chunk layer;
+- canonical SourceChunks remain the single physical source text layer when switching between local and cloud models;
+- switching from local to cloud mode should not require reparsing PDFs or rebuilding SourceChunks by default;
+- cloud mode may use wider virtual windows, more retrieval candidates, larger prompt budgets, and broader batching over the same SourceChunks;
+- if future quality requirements justify larger semantic windows, a derived SourceWindow or chunk_window index may be added later;
+- SourceWindow must be treated as a rebuildable derived retrieval layer, not as a replacement for SourceChunk or as a new source of truth;
+- EvidenceItems should still link back to original source_id values, even if retrieval used a derived SourceWindow.
+
+Model profile parameters:
+- model_mode: local|cloud;
+- llm_provider;
+- llm_model;
+- max_card_candidates;
+- max_answer_candidates;
+- max_window_chars;
+- neighbor_chunks_before;
+- neighbor_chunks_after;
+- batch_size;
+- llm_enabled;
+- cache_only;
+- review_only.
+
+Default UI/CLI presets should hide low-level tuning unless manual configuration is needed:
+- local_economy: small candidate sets, small windows, one field/topic per request;
+- local_extended: slightly larger candidate sets and windows, still optimized for local hardware;
+- cloud: larger windows, more candidates, larger context budget, and optional grouped requests;
+- manual: explicit parameter override for diagnostics and experiments.
+
+Retrieval/profile parameter defaults:
+- local_economy:
+  - card_top_k = 3
+  - answer_top_k = 4
+  - max_card_chunks_to_llm = 3
+  - max_answer_windows_to_llm = 3
+  - max_window_chars = 3000
+  - neighbor_chunks_before = 1
+  - neighbor_chunks_after = 1
+  - request_shape = one field or one topic per LLM request
+- local_extended:
+  - card_top_k = 5
+  - answer_top_k = 6
+  - max_card_chunks_to_llm = 5
+  - max_answer_windows_to_llm = 4
+  - max_window_chars = 4000
+  - neighbor_chunks_before = 1
+  - neighbor_chunks_after = 1
+  - request_shape = one field or one topic per LLM request
+- cloud:
+  - card_top_k = 8
+  - answer_top_k = 12
+  - max_card_chunks_to_llm = 8
+  - max_answer_windows_to_llm = 8
+  - max_window_chars = 8000
+  - neighbor_chunks_before = 1
+  - neighbor_chunks_after = 1
+  - request_shape = grouped requests allowed, but validator rules remain identical
+- v1 default profile should be local_extended; local_economy is for fast tests, and cloud is for later extended runs.
+
+Retrieval scoring v1:
+- final_score should be interpretable and logged as component scores:
+  final_score = vector_score + document_role_boost + document_type_boost + topic_hint_boost + section_path_boost + chunk_kind_boost - quality_penalty
+- document_role_boost:
+  - primary = +0.30
+  - secondary = +0.10
+  - exclude_from_primary_profile = hard exclude
+- document_type_boost for card fields:
+  - pz, tx, business_justification, generic_project_doc = +0.20
+  - ovos = +0.10 when it contains project-relevant sections
+  - oos, appendix, plarn_larn, other_specialized = +0.00 by default
+- document_type_boost for answer_evidence:
+  - pz, tx, business_justification, generic_project_doc = +0.15
+  - ovos, oos = +0.10 when topic is project-relevant
+  - appendix = +0.05 for table or technical topics
+  - plarn_larn = +0.05 only for service_activity or environmental_context unless reclassified upstream
+- topic_hint_boost:
+  - exact field/topic match = +0.25
+  - close related topic = +0.10
+  - noise = -0.50
+- section_path_boost:
+  - explicit heading match for requested field/topic = +0.25
+  - general project-relevant section = +0.10
+  - toc-like section for final evidence = -0.40
+- chunk_kind_boost:
+  - title_page = +0.30 for project_name/customer
+  - table = +0.25 for capacity/cargo_capacities/cargo_type table contexts
+  - text_block = +0.10
+  - toc = -0.50 for final evidence
+- quality_penalty:
+  - ocr_noise = 0.20
+  - layout_noise = 0.30
+  - broken_table = 0.20
+  - short_fragment = 0.10
+  - toc_only = 0.50
+  - low_information = 0.30
+  - needs_reparse = 0.60
+
+Retrieval configuration exposure:
+- normal UI should expose only safe presets and basic run controls:
+  - model_mode/preset: local_economy, local_extended, cloud, manual
+  - llm_enabled
+  - llm_provider
+  - llm_model
+  - batch_size
+  - cache_only
+  - review_only
+- advanced UI may expose operational limits:
+  - card_top_k
+  - answer_top_k
+  - max_card_chunks_to_llm
+  - max_answer_windows_to_llm
+  - max_window_chars
+  - neighbor_chunks_before
+  - neighbor_chunks_after
+- scoring weights and penalties should be kept in config/dev mode rather than ordinary UI by default:
+  - document_role_boost
+  - document_type_boost
+  - topic_hint_boost
+  - section_path_boost
+  - chunk_kind_boost
+  - quality_penalties
+  - topic-specific overrides
+  - document-type-specific overrides
+- every M7 run must log the active preset and resolved retrieval/scoring parameters so that quality comparisons between runs remain reproducible.
+- if needed facts do not appear within these limits, first inspect document classification, section_path, topic_hint, exclusion, and text quality before simply increasing top_k or context size.
+
+
+3. SourceChunk Schema
+
+SourceChunk fields:
+
+{
+  "source_id": "string",
+  "announcement_id": "int|string",
+  "file_id": "int|string",
+  "file_name": "string",
+  "document_type": "pz|pzu|tx|ovos|oos|business_justification|generic_project_doc|appendix|plarn_larn|other_specialized|unknown",
+  "document_role_rank": "primary|secondary|exclude_from_primary_profile",
+  "document_set_type": "project_documentation|business_justification|environmental_justification|plarn_larn|mixed|unknown",
+  "section_path": "string|null",
+  "page_start": "int|null",
+  "page_end": "int|null",
+  "chunk_index": "int",
+  "chunk_hash": "string",
+  "chunk_kind": "text_block|table|title_page|toc",
+  "extraction_source": "parsed_text|legacy_fragment|table_extractor",
+  "topic_hint": "project_identity|customer|location|cargo|capacity|technology|project_composition|berths|warehouses|rail|conveyor|equipment|vessels|dredging|service_activity|environmental_context|noise|unknown",
+  "text_quality_flags": ["ocr_noise|layout_noise|hyphenation|broken_table|short_fragment|toc_only|low_information|needs_reparse"],
+  "text": "string"
+}
+
+Notes:
+- announcement_id is the canonical project key in the current OVOS system; no separate project_id is introduced.
+- file_id is the canonical document key in the current OVOS system; no separate document_id is introduced.
+- section_path is a normalized breadcrumb string, for example:
+  1.4 Описание планируемой деятельности > 1.4.1 Описание технических решений
+- for table chunks, table caption and repeated header should be embedded into text rather than stored as separate structured fields in the first implementation.
+- chunk_hash is used for idempotent re-indexing and deduplication.
+- chunk_kind = text_block means the normal semantic text chunk: one paragraph, several connected short paragraphs, or a compact list block from one section.
+- extraction_source semantics:
+  - parsed_text: chunk built directly from the parsed document text; title_page/toc/table are distinguished by chunk_kind, not by extraction_source.
+  - legacy_fragment: chunk created by reusing or splitting the current M7 document_fragments output.
+  - table_extractor: chunk created by a dedicated table extraction path when table structure is captured better than in ordinary parsed text.
+- topic_hint is a single weak dominant theme for retrieval and ranking only, not a final evidence label.
+- customer should be used mainly for explicit customer or initiator blocks; mixed title-page identity blocks may remain project_identity.
+- environmental_context should be used for environmentally framed but still project-relevant context; generic geology, flora/fauna, methodology, regulations, and similar low-value sections should fall under noise.
+- text_quality_flags semantics:
+  - ocr_noise: OCR or character-decoding corruption that distorts words and harms extraction.
+  - layout_noise: headers, footers, page numbers, broken columns, or other layout artifacts with weak semantic value.
+  - hyphenation: line-break hyphenation and split words that need normalization before quote matching.
+  - broken_table: table structure is damaged and row/header relations are partly lost.
+  - short_fragment: fragment is very short and likely needs neighboring context.
+  - toc_only: the chunk is effectively table-of-contents content and should not become final evidence.
+  - low_information: generic or weakly informative text with little project value even if technically readable.
+  - needs_reparse: source text quality is too poor and the document should be reparsed or OCR-processed again if possible.
+
+
+4. Weaviate
+
+Collection:
+
+OvosSourceChunk
+
+Properties:
+Required retrieval properties:
+- source_id
+- announcement_id
+- file_id
+- document_type
+- document_role_rank
+- document_set_type
+- section_path
+- page_start
+- page_end
+- chunk_index
+- chunk_kind
+- topic_hint
+- text
+
+Optional debug properties:
+- file_name
+- extraction_source
+- text_quality_flags
+- chunk_hash
+
+Search requirements:
+- must support filter by announcement_id;
+- must support filters and boosts by document_type, document_role_rank, chunk_kind, topic_hint, section_path;
+- vector search should be combined with metadata filtering/ranking.
+
+Local storage versus Weaviate:
+- local storage keeps the full canonical SourceChunk object for audit, export, rebuild, and debugging;
+- in the first implementation, canonical SourceChunks should be stored in local SQLite storage rather than only in flat files;
+- Weaviate stores only the subset needed for retrieval, plus optional debug properties if they prove useful;
+- not every local field must be indexed in Weaviate.
+
+Important:
+
+Do not rely on vector similarity alone.
+The current domain knowledge must remain in retrieval/ranking:
+- primary documents before secondary;
+- project docs before pure environmental background;
+- PZ/PZU/TX/business justification before appendices;
+- section headings such as customer, location, capacity, technology must be boosted;
+- toc chunks should not become final evidence.
+
+
+5. ProjectCard Schema - First Stage
+
+First implementation should keep the project card short and reliable.
+Complex descriptive facts should remain in answer evidence, not forced into card fields.
+
+ProjectCard:
+
+{
+  "announcement_id": "int|string",
+  "project_name": CardFieldString,
+  "customer": CardFieldString,
+  "port": CardFieldList,
+  "object_location": CardFieldString,
+  "object_type": CardFieldEnum,
+  "work_type": CardFieldEnum,
+  "cargo_type": CardFieldList,
+  "total_capacity": CapacityField,
+  "cargo_capacities": [CargoCapacityItem],
+  "document_set_type": "project_documentation|business_justification|environmental_justification|plarn_larn|mixed|unknown",
+  "status": "verified|partial|needs_review|failed",
+  "review_reasons": ["string"]
+}
+
+ProjectCard metadata note:
+- document_set_type is service metadata about the source bundle, not a factual characteristic of the project object itself;
+- it may stay in the ProjectCard object for routing, diagnostics, and review, but it should not be treated as a project fact on the same level as port, cargo, or capacity.
+
+Common field object:
+
+CardFieldString:
+{
+  "value": "string|null",
+  "confidence": "high|medium|low|missing",
+  "evidence_refs": ["evidence_id"],
+  "candidates": [CandidateValue],
+  "validation_status": "valid|invalid|needs_review|missing",
+  "resolution_note": "string|null"
+}
+
+CardFieldList:
+{
+  "value": ["string"],
+  "confidence": "high|medium|low|missing",
+  "evidence_refs": ["evidence_id"],
+  "candidates": [CandidateValue],
+  "validation_status": "valid|invalid|needs_review|missing",
+  "resolution_note": "string|null"
+}
+
+CardFieldEnum:
+{
+  "value": "string|null",
+  "confidence": "high|medium|low|missing",
+  "evidence_refs": ["evidence_id"],
+  "candidates": [CandidateValue],
+  "validation_status": "valid|invalid|needs_review|missing",
+  "resolution_note": "string|null"
+}
+
+CandidateValue:
+{
+  "value": "any",
+  "normalized_value": "any|null",
+  "source_id": "string",
+  "evidence_id": "string|null",
+  "confidence": "high|medium|low|missing",
+  "validation_status": "valid|invalid|needs_review|missing",
+  "is_selected": "boolean",
+  "reason": "string|null"
+}
+
+CapacityField:
+{
+  "raw": "string|null",
+  "numeric_value": "float|null",
+  "unit": "string|null",
+  "original_unit": "string|null",
+  "period": "year|day|hour|month|unknown|null",
+  "confidence": "high|medium|low|missing",
+  "evidence_refs": ["evidence_id"],
+  "candidates": [CandidateValue],
+  "validation_status": "valid|invalid|needs_review|missing",
+  "resolution_note": "string|null"
+}
+
+CargoCapacityItem:
+{
+  "cargo": "string|null",
+  "raw": "string|null",
+  "numeric_value": "float|null",
+  "unit": "string|null",
+  "original_unit": "string|null",
+  "period": "year|day|hour|month|unknown|null",
+  "confidence": "high|medium|low|missing",
+  "evidence_refs": ["evidence_id"],
+  "candidates": [CandidateValue],
+  "validation_status": "valid|invalid|needs_review|missing",
+  "resolution_note": "string|null"
+}
+
+Candidate and resolution rules:
+- candidates are not a dump of all raw model guesses; they are the short curated set of competing normalized options that survived initial validation.
+- candidates should normally contain only valid or needs_review options; invalid options belong in validation logs, not in the final card object.
+- candidates should be ordered from strongest to weakest according to evidence quality and source priority.
+- resolution_note should explain why the final value was selected or why the field remained unresolved.
+- if a field is unresolved because of real conflict, value may remain null while candidates preserve the competing alternatives.
+- if a field is resolved confidently, exactly one candidate should usually have is_selected = true.
+- for list fields such as port or cargo_type, candidates may represent full alternative lists, not only single atomic items.
+- for cargo_capacities, candidates should be maintained per cargo row when alternative values compete for the same cargo.
+
+
+6. Card Field Semantics
+
+project_name:
+- official project / activity / object name;
+- prefer title page, announcement title, PZ identity sections;
+- preserve meaningful full name, but avoid file-name artifacts.
+
+customer:
+- customer / initiator / developer / activity initiator;
+- prefer explicit headings:
+  - "Сведения о заказчике";
+  - "Заказчик";
+  - "Инициатор деятельности";
+  - "Застройщик";
+- do not confuse customer with designer or contractor.
+
+port:
+- normalized seaport name or list of seaports;
+- examples:
+  - ["Ростов-на-Дону"]
+  - ["Азов"]
+  - ["Большой порт Санкт-Петербург", "Пассажирский порт Санкт-Петербург", "Усть-Луга", "Приморск"]
+- river-mouth ports such as Ростов-на-Дону and Азов are maritime ports and must be extracted as ports.
+- for non-port projects, value may be empty.
+- port and object_location are independent fields: port stores normalized port identity, while object_location stores the fuller textual location.
+
+object_location:
+- more detailed location than port;
+- may include water area, bay, berth, terminal, street address, cadastral plot, region;
+- examples:
+  - "акватория морского порта Ростов-на-Дону, залив Ковш, левый берег реки Дон";
+  - "морской порт Мурманск, среднее колено Кольского залива, район мыса Шестакова";
+  - "морской порт Архангельск, земельный участок 29:22:012102:418".
+
+cargo_type:
+- list of cargoes/products handled by the project/activity;
+- must not include environmental pollutants, wastes, construction materials, auxiliary fuel, or generic OCR noise unless they are clearly project cargo;
+- examples:
+  - "зерновые грузы"
+  - "минеральные удобрения"
+  - "техническая сера"
+  - "нефтепродукты"
+  - "контейнеры"
+  - "генеральные грузы"
+  - "водные биологические ресурсы"
+
+total_capacity:
+- total project/activity capacity only when explicitly stated;
+- do not automatically sum cargo-specific capacities unless text explicitly states the total;
+- normalize comparable values:
+  - "7,5 млн т/год" -> numeric_value 7500, unit "тыс. т/год";
+  - "240 тыс. т/год" -> numeric_value 240, unit "тыс. т/год";
+  - "150000 TEU/year" -> numeric_value 150000, unit "TEU/year".
+
+cargo_capacities:
+- capacities by individual cargo/product;
+- preserve cargo name and separate evidence refs;
+- may exist when total_capacity is missing.
+
+
+7. object_type Taxonomy
+
+object_type describes what the object/activity is.
+It must not include work type such as construction or reconstruction.
+
+Allowed values:
+- terminal_complex - терминал, перегрузочный комплекс, портовый производственно-логистический объект в целом.
+- berth - причал как основной объект проекта.
+- cargo_front - грузовой фронт, линия погрузки/выгрузки, фронт обработки грузов, если объект не сводится просто к причалу.
+- warehouse_or_storage - склад, хранилище, резервуарный парк, силосы, емкостное хранение.
+- rail_infrastructure - железнодорожные пути, станции, парки, фронты подачи и уборки вагонов.
+- conveyor_infrastructure - конвейерные галереи, транспортерные линии, перегрузочные конвейерные системы.
+- logistics_center - логистический или распределительный комплекс.
+- bunkering_or_ship_supply - бункеровка и снабжение судов как основной предмет проекта.
+- port_service_activity - прочая портовая сервисная деятельность, если нет более точного объектного типа.
+- dredging_area - дноуглубление или эксплуатационное поддержание глубин как основной предмет проекта.
+- port_wide_infrastructure - общепортовая инфраструктура, когда проект не сводится к одному причалу, складу или терминалу.
+- hydrotechnical_structure - гидротехническое сооружение как основной объект: пирс, мол, дамба, защитное сооружение и т.п.
+- shore_protection - берегоукрепление и инженерная защита берега как основной объект.
+- non_typical - нетиповой объект, который пока не укладывается в устойчивую схему.
+- unknown - тип объекта не определен.
+
+Notes:
+- berth_reconstruction is not allowed as object_type because it mixes object and work.
+- Use object_type = berth and work_type = reconstruction instead.
+- environmental_justification_only is not an object type.
+
+
+8. work_type Taxonomy
+
+work_type describes the type of work/activity/status.
+It is independent from object_type.
+
+Allowed values:
+- new_construction - новое строительство, создание нового объекта.
+- reconstruction - реконструкция существующего объекта, включая модернизацию и техническое перевооружение.
+- capacity_expansion - увеличение мощности, пропускной способности или грузооборота как основной смысл проекта, когда он не сводится только к новому строительству или только к реконструкции.
+- current_activity - существующая хозяйственная деятельность, эксплуатация действующего объекта, включая материалы по действующему терминалу, ЛАРН/ПЛАРН и обоснование текущей деятельности.
+- dredging_maintenance - эксплуатационное или ремонтное дноуглубление, поддержание глубин.
+- unknown - тип работ не определен.
+
+Examples:
+- reconstruction of berth -> object_type = berth, work_type = reconstruction;
+- operation of service activity in ports -> object_type = port_service_activity, work_type = current_activity;
+- mixed works aimed at raising throughput of an existing complex -> object_type = terminal_complex, work_type = capacity_expansion;
+- maintenance dredging in an operating port water area -> object_type = dredging_area, work_type = dredging_maintenance;
+- environmental materials for existing terminal -> object_type should still describe the terminal/activity, document_set_type = environmental_justification.
+
+
+9. document_set_type
+
+document_type is the normalized type of a single source document:
+- pz - пояснительная записка и близкие тома общих проектных решений.
+- pzu - ПЗУ family in current data, including legacy pzu1/pzu2 labels and similar site/planning volumes.
+- tx - технологические решения и технологические разделы.
+- ovos - ОВОС and closely related environmental impact assessment volumes.
+- oos - ООС/МООС/ПМООС and similar environmental protection measures volumes.
+- business_justification - обоснование хозяйственной или намечаемой деятельности as the main document type.
+- generic_project_doc - project-relevant document with strong object, cargo, capacity, location, or technology signals but without a more specific stable type.
+- appendix - приложение, supplementary annex, attached tables/schemes/letters when the annex type itself is more important than the hidden parent volume.
+- plarn_larn - PLARN/LARN family and similar spill-response planning materials.
+- other_specialized - specialized side materials such as VBR/OVVBR, OHD/EOHD, PB, GChS, TBE, navigation safety, graphics, calculations, and similar low-priority domain-specific volumes.
+- unknown - document type is not determined.
+
+document_set_type describes the source document bundle:
+- project_documentation - project documentation is the dominant bundle type; it may include companion OVOС/OOS volumes, but project tomes such as PZ/PZU/TX/generic project docs remain the main source.
+- business_justification - business justification is the dominant bundle type; companion environmental materials may exist, but the project is primarily described through business-justification documents.
+- environmental_justification - OVOС/OOS materials are the main or only meaningful source bundle for the project.
+- plarn_larn - spill-response planning materials are the dominant bundle type.
+- mixed - no clear dominant bundle type can be assigned safely.
+- unknown - bundle type is not determined.
+
+Migration decision for document_set_type:
+- the new architecture keeps only the new normalized dictionary above; a parallel legacy dictionary should not be preserved in production code;
+- the announcement-level summarizer should be rewritten to emit only the new values;
+- legacy aggregate labels should be collapsed as follows:
+  - project_docs_full -> project_documentation
+  - project_docs_plus_ovos -> project_documentation
+  - business_justification_plus_ovos -> business_justification
+  - business_justification -> business_justification
+  - ovos_only -> environmental_justification
+  - larn_plan -> plarn_larn
+  - mixed -> mixed
+- if detailed knowledge such as "project docs plus ovos" is still needed later, it should be derived from document_type signals and document composition, not encoded as a separate top-level document_set_type value;
+- export logic, review logic, and tests should be updated to the new dictionary;
+- previously stored project_cards rows should be normalized once so that historical data does not keep a mixed old/new vocabulary.
+
+Important:
+- environmental_justification does not mean "ignore".
+- It may be the main source for terminal/activity facts: port, location, cargoes, capacity, berths, warehouses, technology.
+- It only changes interpretation: often it describes existing/current activity rather than new capacity commissioning.
+- project_scope_type and profile_type are intentionally not stored as separate fields in the new architecture.
+- If needed later, broader project grouping should be derived from object_type, work_type, cargo_type, document_set_type, and evidence content.
+
+Migration decision for legacy project_scope_type/profile_type:
+- project_scope_type and profile_type are removed from the core data model of the new architecture and must not be used as core fields in SourceChunk, ProjectCard, EvidenceItem, or AnswerEvidencePack;
+- during migration they may still be computed only inside a dedicated compatibility layer for old export/reporting/profile-routing code that has not yet been replaced;
+- new retrieval, chunking, extraction, validation, card assembly, and answer-evidence logic must not depend on project_scope_type/profile_type;
+- if older modules still need broad project grouping, they should consume it only from the compatibility layer, not from the new core schema;
+- project_profile_type remains a separate legacy behavior switch and should be reviewed later in a dedicated migration step rather than mixed into this cleanup.
+
+Compatibility-layer removal criteria:
+- the new M7 pipeline produces acceptable results on the agreed control sample using the new core fields without relying on project_scope_type/profile_type;
+- downstream export and review outputs no longer require project_scope_type/profile_type to render project cards or evidence sheets correctly;
+- no active filtering, ranking, or fact-assembly rule in production depends on project_scope_type/profile_type;
+- new tests cover the replacement behavior through object_type, work_type, document_set_type, port/object_location, cargo_type, capacity, and evidence;
+- at least one or two full controlled production-like runs complete successfully without functional fallback to project_scope_type/profile_type;
+- only after these conditions are met should the compatibility layer be removed from code, then from tests, and only afterwards from persistent schema if no remaining consumer requires it.
+
+Migration decision for legacy project_profile_type:
+- project_profile_type is a legacy behavior switch from the old M7 and is not part of the core semantic model of the new architecture;
+- the migration path is mandatory and sequential:
+  - now: keep project_profile_type only as a temporary compatibility mechanism for old profile-dependent gates, exports, and review logic;
+  - later: replace each real dependency on project_profile_type with explicit rules based on object_type, work_type, document_set_type, port/object_location, cargo_type, capacity, and evidence coverage;
+  - at the end: remove project_profile_type from active production behavior after the new configuration is proven to work;
+- this means project_profile_type must not become a permanent parallel control layer in the new architecture;
+- new retrieval, chunking, extraction, validation, card assembly, and answer-evidence logic must not introduce fresh dependencies on project_profile_type.
+
+project_profile_type removal criteria:
+- all active fact-gating rules that previously depended on project_profile_type are replaced with explicit policy rules driven by the new core fields;
+- answer-evidence inclusion/exclusion no longer depends on project_profile_type and is handled through topic, importance, document priority, and evidence quality rules;
+- export-specific branching that previously depended on project_profile_type is replaced by derived presentation rules based on the new card/evidence structure;
+- the new pipeline passes control-sample validation and controlled batch runs in the new configuration without functional reliance on project_profile_type;
+- tests explicitly cover the replacement behavior and no longer require project_profile_type for core M7 correctness;
+- once these conditions are met, project_profile_type should be removed from active code paths, then from tests, and then from persistent schema if no remaining legacy consumer still requires it.
+
+document_role_rank describes how strongly a document may influence card assembly and retrieval:
+- primary - high-priority project-defining source. Default candidates:
+  - pz, pzu, tx, business_justification, generic_project_doc;
+  - ovos when it contains core project sections such as customer, location, main project solutions, technical solutions, cargoes, or capacity.
+- secondary - useful but not dominant source. Default candidates:
+  - oos, appendix, plarn_larn, other_specialized;
+  - ovos when it is mostly environmental background, appendices, or a narrow secondary volume rather than the clearest project-defining source.
+- exclude_from_primary_profile - should not be allowed to drive normal card assembly. Typical cases:
+  - wrong neighboring or foreign-project materials;
+  - pure table-of-contents or title duplicates;
+  - unreadable or layout-noise-heavy files with no recoverable semantic text;
+  - graphics/calculations/specialized side files that contain no usable project-defining text;
+  - notices, protocols, feedback summaries, and similar non-material files if they were downloaded into the same storage area by mistake.
+
+Additional ranking rules:
+- plarn_larn is low-priority but still analyzed; it is normally secondary, not automatically excluded.
+- environmental_justification materials are not automatically excluded; they may be primary when they are the main meaningful source for the project.
+- unknown may be promoted to primary or secondary if the internal text has strong project signals; otherwise it should be excluded from primary profile.
+- exclude_from_primary_profile does not mean physical deletion. Such documents may remain in local storage for diagnostics and manual review, but they should be filtered out from normal card/evidence retrieval.
+- exclude_from_primary_profile is a hard automatic exclusion class for the new architecture: it must not be used for normal card_evidence or normal answer_evidence assembly.
+- if a document marked exclude_from_primary_profile later appears useful, the preferred fix is upstream reclassification of that document to primary or secondary, not downstream fallback injection into evidence.
+- such excluded materials may still be surfaced in manual review or diagnostics, but not in the normal automated evidence pipeline.
+
+
+10. Evidence Model
+
+There are two evidence layers:
+
+1. card_evidence
+2. answer_evidence
+
+card_evidence:
+- supports strict ProjectCard fields;
+- should be short, quote-based, and strongly validated;
+- examples: customer, port, object location, cargo type, capacity, object type, work type.
+
+answer_evidence:
+- supports future LLM answers about the project;
+- may contain longer descriptive fragments;
+- should preserve information that cannot be reliably compressed into a short card field.
+
+Answer evidence topics:
+- project_composition
+- technology
+- berths
+- warehouses
+- rail
+- conveyor
+- equipment
+- vessels
+- operational_limits
+- existing_infrastructure
+- service_activity
+- dredging
+- environmental_context
+
+Topic normalization rules:
+- technology includes cargo flow, loading/unloading sequence, and operational cargo scheme; no separate cargo_operations topic is used in the first implementation.
+- existing_infrastructure includes connections to existing port infrastructure; no separate connection_to_port_infrastructure topic is used in the first implementation.
+- timeline is not used as a standalone primary topic in the first implementation; timing/staging details should usually stay inside project_composition unless they are exceptionally important.
+- other_relevant is not allowed as a normal production topic; if no topic fits, keep the chunk only in SourceChunk/review until a new stable topic is introduced.
+- each answer_evidence item should have one primary topic only; do not duplicate the same quote across multiple topics unless the system explicitly supports cross-topic references later.
+
+Authoritative first-stage answer_evidence topic queries:
+- project_composition: "состав проекта, объекты в составе проекта, этапы реализации, перечень проектных решений"
+- technology: "технологическая схема, прием, хранение, перегрузка, отгрузка, операции с грузом"
+- berths: "причал, длина причала, глубина, отметки, конструкция причала"
+- warehouses: "склад, резервуар, силос, площадка хранения, вместимость"
+- rail: "железнодорожные пути, станция разгрузки, подача вагонов, железнодорожная инфраструктура"
+- conveyor: "конвейерная галерея, транспортер, ленточный конвейер, конвейерная инфраструктура"
+- equipment: "перегрузочное оборудование, кран, насос, судопогрузочная машина, технологическое оборудование"
+- vessels: "расчетные суда, типы судов, дедвейт, осадка, судозаход"
+- operational_limits: "режим эксплуатации, ограничения, ледовые условия, навигационные ограничения, условия работы"
+- existing_infrastructure: "существующая инфраструктура, действующий терминал, существующий причал, существующие сети и сооружения"
+- service_activity: "бункеровка, снабжение судов, прием отходов, сервисная деятельность в порту"
+- dredging: "дноуглубление, ремонтное дноуглубление, поддержание глубин, грунт извлечения"
+- environmental_context: "природоохранные ограничения проекта, экологические условия реализации, экологически значимые условия эксплуатации"
+
+Do not initially expand ProjectCard with berths/warehouses/rail/equipment fields.
+Keep these in answer_evidence until extraction quality is proven.
+
+
+11. EvidenceItem Schema
+
+EvidenceItem:
+
+{
+  "evidence_id": "string",
+  "announcement_id": "int|string",
+  "source_id": "string",
+  "context_source_ids": ["string"],
+  "file_id": "int|string",
+  "document_type": "pz|pzu|tx|ovos|oos|business_justification|generic_project_doc|appendix|plarn_larn|other_specialized|unknown",
+  "document_role_rank": "primary|secondary|exclude_from_primary_profile",
+  "document_set_type": "project_documentation|business_justification|environmental_justification|plarn_larn|mixed|unknown",
+  "section_path": "string|null",
+  "page_start": "int|null",
+  "page_end": "int|null",
+  "chunk_kind": "text_block|table|title_page|toc",
+  "evidence_type": "card_evidence|answer_evidence",
+  "field": "project_name|customer|port|object_location|object_type|work_type|cargo_type|total_capacity|cargo_capacities|null",
+  "topic": "project_composition|technology|berths|warehouses|rail|conveyor|equipment|vessels|operational_limits|existing_infrastructure|service_activity|dredging|environmental_context|null",
+  "quote": "string",
+  "brief": "string|null",
+  "extracted_value": "any|null",
+  "normalized_value": "any|null",
+  "confidence": "high|medium|low|missing",
+  "importance": "high|medium|low",
+  "extraction_method": "llm|rule|hybrid",
+  "model_name": "string|null",
+  "validation_status": "valid|invalid|needs_review",
+  "validation_errors": ["string"]
+}
+
+For card_evidence:
+- field is required;
+- quote should be short and directly support extracted_value.
+
+For answer_evidence:
+- topic is required;
+- quote may be longer;
+- brief may be generated in the same LLM extraction response or by a safe extractive rule when LLM is disabled;
+- extracted_value may be null.
+- section_path and page span should always be preserved, because answer_evidence must remain usable without reopening the whole source document during normal answer generation.
+- context_source_ids may be used only for answer_evidence when a grouped retrieval window provided neighboring context; for card_evidence it should normally be empty.
+
+brief semantics:
+- brief is a short human-readable note explaining why the evidence quote is useful;
+- brief is not a new fact source and must not replace quote;
+- quote remains the primary proof;
+- brief is used for manual review, evidence trimming/deduplication, topic summaries, UI/report display, and downstream LLM context packaging;
+- if brief is weak but quote is valid, the evidence may still remain useful;
+- if brief introduces facts not supported by quote or by the allowed grouped window, the evidence must be rejected or marked needs_review.
+
+brief v1 generation rules:
+- when LLM is enabled, LLM may generate brief, but it must stay grounded in quote or in the allowed grouped window;
+- brief must not require a separate LLM call in v1;
+- for answer_evidence extraction, brief should be returned in the same LLM response as source_id, quote, importance, and confidence;
+- for cloud mode, brief should be generated inside the same grouped request when grouped answer_evidence extraction is used;
+- prompts should ask for a short evidence note, not a broad summary, for example: one sentence grounded only in the quote/window and adding no new facts;
+- when LLM is disabled, use a safe extractive brief when possible, for example the first concise informative sentence from quote;
+- if no safe extractive brief can be produced, set brief = null;
+- do not run a separate summarizer model for brief in v1;
+- brief should normally be one or two short sentences.
+
+importance semantics for answer_evidence:
+- high: the fragment is central for understanding the project on this topic and should usually be kept in the final AnswerEvidencePack.
+- medium: the fragment adds useful detail, but the topic can still be understood without it.
+- low: the fragment is only auxiliary context and should be included only if it helps clarify a stronger evidence item.
+
+importance usage rules:
+- importance is primarily about knowledge-base value, not model confidence.
+- a high-confidence fragment may still have low importance if it is factual but minor.
+- low-importance evidence should be the first candidate for trimming when the topic package becomes too large.
+
+Why duplicate source metadata inside EvidenceItem:
+- SourceChunk remains the canonical origin object.
+- EvidenceItem still needs its own provenance fields, because review exports, answer assembly, filtering, and debugging should work without a join back to SourceChunk for every row.
+
+
+11A. AnswerEvidencePack Schema
+
+AnswerEvidencePack is the curated project-level package used for downstream LLM answers.
+It is broader than ProjectCard, but still smaller and cleaner than raw SourceChunks.
+
+{
+  "announcement_id": "int|string",
+  "status": "ready|partial|needs_review|failed",
+  "topics": [
+    {
+      "topic": "project_composition|technology|berths|warehouses|rail|conveyor|equipment|vessels|operational_limits|existing_infrastructure|service_activity|dredging|environmental_context",
+      "coverage_status": "strong|partial|weak|missing",
+      "summary": "string|null",
+      "evidence_refs": ["evidence_id"],
+      "notes": ["string"]
+    }
+  ],
+  "global_notes": ["string"]
+}
+
+AnswerEvidencePack rules:
+- it is assembled only from valid or needs_review answer_evidence;
+- invalid evidence is never included;
+- summary is optional and should be short, grounded, and topic-local;
+- evidence_refs should point to a small curated set, not every retrieved fragment;
+- typical target size is 2 to 5 evidence items per topic, unless the topic is genuinely broad;
+- duplicate or near-duplicate quotes should be merged before final packaging.
+
+coverage_status semantics:
+- strong: the topic is covered by multiple high/medium-importance evidence items or by one clearly sufficient high-importance evidence item.
+- partial: the topic is covered, but only narrowly, fragmentarily, or with noticeable gaps.
+- weak: only marginal or low-importance evidence was found; the topic is present but not reliable enough for confident downstream use.
+- missing: no usable answer_evidence was accepted for this topic.
+
+coverage_status aggregation rules:
+- strong should normally require at least one valid high-confidence/high-importance evidence item, or several compatible medium-strength items.
+- partial is the default when evidence exists but is sparse, too local, or too dependent on one ambiguous fragment.
+- weak should be used when only low-importance evidence remains, or when all surviving evidence is needs_review.
+- missing should be used when retrieval found nothing usable or when all candidate evidence was invalidated.
+
+Topic package assembly rules:
+- first keep non-duplicate high-importance evidence;
+- then add medium-importance evidence that complements, not repeats, the retained set;
+- add low-importance evidence only when it materially clarifies the topic;
+- if a topic still has no curated evidence after trimming, set coverage_status = missing and omit evidence_refs.
+
+AnswerEvidencePack status semantics:
+- ready: the pack contains enough strong/partial topic coverage to support normal downstream question answering.
+- partial: some important topics are missing, but the remaining package is still usable for narrower questions.
+- needs_review: the pack is materially affected by conflicts, many needs_review evidence items, or suspicious source quality.
+- failed: no meaningful curated answer_evidence package could be assembled.
+
+AnswerEvidencePack status rules:
+- ready should require at least several strong/partial topics and no dominant unresolved conflicts in the retained package.
+- partial should be used when the package is usable but clearly incomplete.
+- needs_review should be used when usability depends on ambiguous evidence or on sources with unresolved quality problems.
+- failed should be used when topic coverage is effectively absent after validation and trimming.
+
+
+12. Retrieval
+
+Retrieval is performed by field/topic.
+
+Retrieval pipeline:
+- Step 1. Hard filter by announcement_id.
+- Step 2. Default candidate pool for card retrieval:
+  - include primary and secondary documents;
+  - exclude exclude_from_primary_profile by default;
+  - do not use exclude_from_primary_profile in the normal automated evidence pipeline.
+- Step 3. Drop obvious low-value chunks from normal card retrieval:
+  - toc chunks;
+  - chunks with topic_hint = noise;
+  - chunks with text_quality_flags containing toc_only or layout_noise unless there are no better alternatives.
+- Step 4. Score the remaining chunks using a weighted combination of metadata and vector similarity.
+- Step 5. Return a small top-N candidate set to LLM:
+  - use the active model profile limits defined in Retrieval/profile parameter defaults;
+  - tables for capacity/cargo may be allowed a slightly wider candidate set only through explicit profile/config override.
+
+Default ranking order:
+1. document_role_rank
+2. document_type relevance for the requested field/topic
+3. section_path relevance
+4. topic_hint relevance
+5. chunk_kind relevance
+6. text_quality_flags penalties
+7. vector similarity
+
+This order is intentional:
+- metadata should dominate broad semantic similarity;
+- vector similarity helps inside the already filtered project-specific pool;
+- retrieval should prefer precise, high-priority project text over semantically similar but weak or noisy context.
+
+Global ranking rules:
+- primary strongly outranks secondary for card fields.
+- secondary remains fully usable for answer_evidence and may support card fields only through explicit validated secondary evidence rules.
+- exclude_from_primary_profile must not participate in normal card_evidence or normal answer_evidence assembly.
+- title_page chunks are strongly preferred for project_name and often for customer.
+- toc chunks may help section discovery, but should be heavily penalized for final card evidence.
+- table chunks receive an extra boost for cargo_type, total_capacity, cargo_capacities, and sometimes berths/warehouses when the table is clearly descriptive.
+- text_block chunks are preferred for customer, object_location, object_type, work_type, technology, and project_composition.
+- chunks with text_quality_flags = low_information, short_fragment, broken_table, or ocr_noise are not removed automatically, but they should score below cleaner alternatives.
+
+Field-specific document_type boosts:
+- project_name:
+  - strongest: pz, business_justification, generic_project_doc;
+  - useful secondary sources: ovos, pzu;
+  - weak: appendix, other_specialized.
+- customer:
+  - strongest: pz, business_justification, generic_project_doc;
+  - useful secondary sources: ovos, oos;
+  - weak: appendix, plarn_larn, other_specialized.
+- port and object_location:
+  - strongest: pz, pzu, business_justification, ovos;
+  - useful secondary sources: generic_project_doc, oos;
+  - weak: appendix, other_specialized.
+- object_type and work_type:
+  - strongest: pz, tx, business_justification, generic_project_doc;
+  - useful secondary sources: ovos, pzu;
+  - weak: appendix, oos, other_specialized.
+- cargo_type, total_capacity, cargo_capacities:
+  - strongest: tx, business_justification, pz;
+  - useful secondary sources: ovos, generic_project_doc;
+  - weaker but still possible: tables from appendix or oos if they clearly describe project cargoes or capacities.
+
+Field-specific section_path boosts:
+- project_name:
+  - headings with project name, object name, title-page identity blocks.
+- customer:
+  - headings containing customer, initiator, developer, employer.
+- port and object_location:
+  - headings containing location, placement, site, water area, port, land plot, address.
+- object_type and work_type:
+  - headings containing object description, purpose, project composition, main technical solutions, description of activity.
+- cargo_type and capacities:
+  - headings containing cargo nomenclature, throughput, productivity, cargo turnover, technical process, main project solutions.
+
+Field-specific topic_hint boosts:
+- project_name -> project_identity
+- customer -> customer, project_identity
+- port/object_location -> location
+- object_type -> project_composition, technology, project_identity
+- work_type -> project_composition, technology, dredging, service_activity
+- cargo_type -> cargo, technology
+- total_capacity/cargo_capacities -> capacity, cargo
+
+Field-specific chunk_kind boosts:
+- project_name -> title_page, text_block
+- customer -> title_page, text_block
+- port/object_location -> text_block
+- object_type/work_type -> text_block
+- cargo_type -> text_block, table
+- total_capacity/cargo_capacities -> table, text_block
+
+Answer-evidence retrieval differences:
+- answer evidence should be more recall-oriented than card retrieval.
+- secondary documents are acceptable if they add meaningful detail.
+- longer descriptive chunks are acceptable.
+- chunks marked low_information or noise should still be penalized, but the threshold for inclusion is lower than for card fields.
+
+Retrieval should use:
+- announcement_id filter;
+- document_role_rank boost;
+- document_type boost;
+- topic_hint boost;
+- section_path boost;
+- chunk_kind boost;
+- text_quality_flags penalties;
+- vector similarity.
+
+Normalized retrieval query set:
+
+Card field queries:
+
+project_name:
+- "наименование объекта намечаемой деятельности"
+- "название проекта или проектируемого объекта"
+
+customer:
+- "кто является заказчиком или инициатором намечаемой деятельности"
+- "сведения о заказчике, застройщике или инициаторе проекта"
+
+port:
+- "в каком морском порту расположен объект"
+- "акватория морского порта, порт, район порта"
+
+object_location:
+- "где расположен объект намечаемой деятельности"
+- "место реализации деятельности, акватория, причал, земельный участок, адрес"
+
+object_type:
+- "какой объект строится, реконструируется, расширяется или эксплуатируется"
+- "терминал, причал, склад, грузовой фронт, логистический центр, железнодорожная инфраструктура, конвейерная инфраструктура, гидротехническое сооружение"
+
+work_type:
+- "новое строительство, реконструкция, увеличение мощности, эксплуатация действующего объекта, ремонтное или эксплуатационное дноуглубление"
+- "что именно происходит с объектом: строится, реконструируется, расширяется по мощности, действует в текущем режиме или поддерживаются глубины"
+
+cargo_type:
+- "какие грузы или продукция принимаются, хранятся, перегружаются или отгружаются"
+- "номенклатура грузов или вид продукции для перевалки"
+
+total_capacity:
+- "общая проектная мощность, производительность или грузооборот объекта"
+- "сколько грузов или продукции объект сможет обрабатывать в год"
+
+cargo_capacities:
+- "мощность или грузооборот по видам грузов"
+- "номенклатура грузов с объемами перевалки"
+
+Answer evidence topic queries:
+- project_composition: "состав проекта, объекты в составе проекта, этапы реализации, перечень проектных решений"
+- technology: "технологическая схема, прием, хранение, перегрузка, отгрузка, операции с грузом"
+- berths: "причал, длина причала, глубина, отметки, конструкция причала"
+- warehouses: "склад, резервуар, силос, площадка хранения, вместимость"
+- rail: "железнодорожные пути, станция разгрузки, подача вагонов, железнодорожная инфраструктура"
+- conveyor: "конвейерная галерея, транспортер, ленточный конвейер, конвейерная инфраструктура"
+- equipment: "перегрузочное оборудование, кран, насос, судопогрузочная машина, технологическое оборудование"
+- vessels: "расчетные суда, типы судов, дедвейт, осадка, судозаход"
+- operational_limits: "режим эксплуатации, ограничения, ледовые условия, навигационные ограничения, условия работы"
+- existing_infrastructure: "существующая инфраструктура, действующий терминал, существующий причал, существующие сети и сооружения"
+- service_activity: "бункеровка, снабжение судов, прием отходов, сервисная деятельность в порту"
+- dredging: "дноуглубление, ремонтное дноуглубление, поддержание глубин, грунт извлечения"
+- environmental_context: "природоохранные ограничения проекта, экологические условия реализации, экологически значимые условия эксплуатации"
+
+13. LLM Extraction
+
+LLM does not assemble final ProjectCard directly.
+LLM extracts candidates from candidate SourceChunks.
+
+Prompt input:
+- announcement_id;
+- requested field or topic;
+- allowed schema;
+- candidate chunks:
+  - source_id;
+  - document_type;
+  - document_role_rank;
+  - document_set_type;
+  - section_path;
+  - page_start;
+  - page_end;
+  - chunk_kind;
+  - text.
+
+LLM rules:
+- do not invent;
+- return null if absent;
+- every value must have source_id and quote;
+- quote must be copied from source chunk;
+- answer strictly JSON.
+
+Recommended response shape for card fields:
+
+{
+  "field": "customer",
+  "values": [
+    {
+      "value": "ООО ...",
+      "source_id": "chunk_001",
+      "quote": "Заказчик - ООО ...",
+      "confidence": "high"
+    }
+  ]
+}
+
+Recommended response shape for answer evidence topics:
+
+{
+  "topic": "berths",
+  "items": [
+    {
+      "source_id": "chunk_145",
+      "quote": "Причал N ... длиной ...",
+      "brief": "Описаны основные характеристики причала.",
+      "importance": "high",
+      "confidence": "high"
+    }
+  ]
+}
+
+LLM output constraints:
+- one response should contain either field values or topic items, not both;
+- brief must be grounded only in the quote, the same source chunk, or the allowed grouped window for answer_evidence;
+- brief should be one or two short sentences, not a free summary of the whole project;
+- answer evidence items should represent distinct facts, not repeated paraphrases of the same sentence;
+- if the model is unsure, it should lower confidence or return an empty list/null instead of guessing.
+
+Recommended local-model mode:
+- one field or one topic per request is mandatory in v1;
+- small number of chunks;
+- simple JSON;
+- deterministic merge in code.
+
+Recommended cloud-model mode:
+- may group more chunks;
+- may group related fields;
+- must still pass the same validator.
+- controlled grouped requests are allowed to reduce repeated prompt/schema overhead;
+- grouped card request examples:
+  - identity group: project_name + customer;
+  - location group: port + object_location;
+  - object group: object_type + work_type;
+  - cargo/capacity group: cargo_type + total_capacity + cargo_capacities;
+- grouped answer_evidence request examples:
+  - project_composition + technology;
+  - berths + vessels;
+  - rail + conveyor;
+  - warehouses + equipment;
+- every grouped response must still be validated per individual field or topic;
+- if a grouped cloud response fails validation, the pipeline may fall back to single-field or single-topic requests for the failed parts.
+
+Designing for local models does not reduce quality for cloud models.
+It makes the architecture more modular, auditable, and less dependent on model judgment.
+Cloud models can use larger batching strategy inside the same pipeline.
+
+LLM orchestration v1:
+- LLM extracts candidates only; final merging, deduplication, conflict handling, and card/pack assembly are performed by deterministic code.
+- local mode must use one requested field/topic per request.
+- cloud mode may use controlled grouped requests, but the output schema must keep values separated by field/topic.
+- each request must record:
+  - announcement_id;
+  - requested field/topic or grouped request name;
+  - active model profile;
+  - model/provider;
+  - prompt version;
+  - schema version;
+  - candidate source_ids;
+  - candidate text hashes;
+  - retry attempt number.
+
+Empty response handling:
+- an empty/null LLM response is not automatically an error;
+- no valid EvidenceItem is created from an empty response;
+- missing card fields should become missing unless other valid evidence exists;
+- empty answer_evidence topics should become missing or weak according to coverage rules.
+
+Empty response diagnostics:
+- retrieval_empty: retrieval returned no candidates for the requested field/topic;
+- candidate_pool_weak: candidates exist, but they are mostly toc/noise/low_information, have weak scores, or lack relevant section/topic hints;
+- llm_empty_but_candidates_strong: candidates look relevant, but the model returned no value/items;
+- field_absent_probable: candidates were checked and lack basic lexical/domain markers for the requested field/topic.
+
+How to interpret empty responses:
+- retrieval_empty -> missing plus retrieval log;
+- candidate_pool_weak -> missing or needs_review depending on field importance;
+- llm_empty_but_candidates_strong -> retry once or mark needs_review;
+- field_absent_probable -> missing with diagnostic note, not invalid.
+
+Retry policy:
+- maximum one retry in v1;
+- retry is allowed for transport/format/schema/quote-validation problems:
+  - llm_transport_error
+  - llm_timeout
+  - llm_invalid_json
+  - llm_schema_mismatch
+  - llm_quote_not_found when the response otherwise appears field-relevant
+- retry is not required for a valid empty response when retrieval diagnostics indicate field_absent_probable;
+- retry prompt should be stricter and shorter: return only JSON, use only candidate chunks, return empty values/items if absent;
+- failed retries should create validation/error log entries, not valid evidence.
+
+LLM cache:
+- LLM request/response caching is required for reproducibility and cost control;
+- cache key should include:
+  - announcement_id
+  - requested field/topic or grouped request name
+  - model/provider
+  - prompt version
+  - schema version
+  - active model profile
+  - candidate source_ids
+  - hash of candidate text/window content
+  - retry attempt number
+- cache record should store:
+  - request payload hash
+  - raw response
+  - parsed response when available
+  - validation status
+  - model/provider
+  - timestamp
+  - error details when applicable.
+
+Merge and deduplication:
+- duplicate values are expected because the same fact may appear in title pages, identity sections, OVOС/OOS sections, tables, and technical sections;
+- examples:
+  - the same customer may appear on the title page and in "Сведения о заказчике";
+  - the same port may appear in both location and general description sections;
+  - the same capacity may appear in text and in a table;
+- code must normalize values before merging:
+  - organization names;
+  - port names;
+  - cargo names;
+  - capacity values and units;
+- for ProjectCard fields, compatible duplicate values should be merged and evidence_refs combined;
+- for list fields such as port and cargo_type, duplicate list items should be collapsed after normalization;
+- for answer_evidence, near-duplicate quotes should be merged or trimmed unless they add distinct useful detail;
+- when duplicates conflict after normalization, keep candidates and mark the field/topic needs_review;
+- LLM must not be responsible for final deduplication or conflict resolution.
+
+
+14. Validation
+
+Generic validation:
+- JSON is valid;
+- requested field/topic matches response;
+- source_id exists among candidate chunks;
+- context_source_ids, when present, must exist as SourceChunks and belong to the same announcement_id as the EvidenceItem;
+- context_source_ids used for grouped windows should normally belong to the same file_id and section_path as the primary source_id;
+- quote is found in the source chunk after text normalization;
+- value null creates no card_evidence;
+- absent quote -> invalid;
+- low confidence or conflicting values -> needs_review.
+- brief for answer_evidence must stay grounded in the quote, the same source chunk, or the allowed grouped window and should be rejected if it introduces unsupported facts.
+
+Quote validation should not rely only on exact string containment.
+Use normalized containment:
+- normalize whitespace;
+- remove soft hyphens;
+- normalize OCR hyphenation;
+- normalize quotes;
+- tolerate line breaks and repeated spaces.
+
+Capacity validation:
+- quote must contain number and unit;
+- unit must be normalized;
+- total_capacity must be explicitly total/general;
+- cargo_capacities may be cargo-specific;
+- do not sum cargo_capacities into total_capacity without direct evidence.
+
+Port validation:
+- extracted port should be normalizable to known/observed port names when possible;
+- river-mouth maritime ports such as Ростов-на-Дону and Азов are valid seaports.
+
+Cargo validation:
+- reject pollutants, wastes, construction materials, auxiliary fuels unless context clearly says they are cargo/product of activity.
+
+
+15. Normalization
+
+Normalization happens after LLM extraction and before ProjectCard assembly.
+
+Normalize:
+- port names;
+- organization names;
+- cargo names;
+- object_type enum;
+- work_type enum;
+- capacity numeric value, unit, period.
+
+Capacity normalized units:
+- "тыс. т/год"
+- "млн т/год" may be preserved as original_unit, but numeric_value should be comparable;
+- "TEU/year"
+- "ДФЭ/год"
+- "containers/year"
+- "units/year"
+- "тыс. т/сутки"
+- "т/час"
+
+Recommended canonical representation for tons per year:
+- numeric_value in "тыс. т/год";
+- original text preserved in raw and original_unit.
+
+General normalization rules:
+- raw text/value must always be preserved;
+- normalized_value is used for comparison, deduplication, conflict detection, and final card assembly;
+- normalizer must not invent values that are absent from evidence;
+- if normalization is uncertain, keep raw, set validation_status = needs_review, and explain the reason in resolution_note or validation_errors.
+
+Capacity normalization:
+- capacity fields must preserve:
+  - raw;
+  - numeric_value;
+  - unit;
+  - original_unit;
+  - period;
+  - evidence_refs.
+- tons per year should use canonical unit "тыс. т/год";
+- examples:
+  - "12 млн т/год" -> numeric_value = 12000, unit = "тыс. т/год", original_unit = "млн т/год";
+  - "240 тыс. тонн в год" -> numeric_value = 240, unit = "тыс. т/год";
+  - "12000000 т/год" -> numeric_value = 12000, unit = "тыс. т/год";
+- container/unit capacities must not be converted to tons:
+  - "150 тыс. TEU в год" -> numeric_value = 150000, unit = "TEU/year";
+  - "80 тыс. ДФЭ/год" -> numeric_value = 80000, unit = "ДФЭ/год";
+  - "200 тыс. контейнеров в год" -> numeric_value = 200000, unit = "containers/year";
+- project capacity must not be confused with:
+  - equipment productivity;
+  - compressor/pump/utility capacity;
+  - waste, wastewater, emissions, or pollutant volumes;
+  - construction material volumes unless they are explicitly the cargo/product of the project;
+  - dredging soil volume unless the field/topic explicitly asks for dredging evidence rather than project cargo capacity.
+- total_capacity should be filled only from explicitly total/general capacity evidence;
+- cargo_capacities should preserve cargo-specific values separately and must not be summed into total_capacity without direct textual evidence.
+
+Port normalization:
+- port stores normalized seaport names as a list;
+- object_location stores the fuller textual location and must not be collapsed into port;
+- examples:
+  - "морской порт Ростов-на-Дону" -> port = ["Ростов-на-Дону"];
+  - "акватория морского порта Ростов-на-Дону" -> port = ["Ростов-на-Дону"], object_location may preserve the full phrase;
+  - "у всех причалов морского порта Большой порт Санкт-Петербург" -> port = ["Большой порт Санкт-Петербург"];
+- river-mouth maritime ports such as Ростов-на-Дону and Азов are valid ports and must not be dropped as non-maritime;
+- if only a region/address/cadastral plot is found and no seaport is supported by evidence, port may be empty while object_location remains filled.
+
+Cargo normalization:
+- cargo_type should be normalized through a cargo alias dictionary;
+- examples:
+  - "зерно", "зерновые культуры", "зерновые грузы" -> "зерновые грузы";
+  - "минудобрения", "минеральные удобрения" -> "минеральные удобрения";
+  - "контейнерные грузы", "контейнеры" -> "контейнеры";
+- more specific cargo labels may be preserved when they are explicit and useful, for example "светлые нефтепродукты" versus generic "нефтепродукты";
+- cargo_type must not include environmental pollutants, wastes, wastewater, emissions, auxiliary fuel, or construction materials unless evidence clearly says they are the handled cargo/product/activity;
+- for service projects, petroleum products or fuels may represent service activity rather than terminal cargo; interpret them through object_type, work_type, document_set_type, and evidence instead of blindly rejecting them.
+
+Organization normalization:
+- customer normalization should clean quotes, whitespace, legal-form spelling, and obvious OCR artifacts when safe;
+- examples:
+  - "ООО \"РПК НОРД\"" -> "ООО «РПК НОРД»";
+  - "общество с ограниченной ответственностью \"РПК НОРД\"" -> "ООО «РПК НОРД»" when the abbreviation is unambiguous;
+- raw organization wording must be preserved because legal names may be sensitive;
+- customer must not be confused with designer, contractor, documentation developer, EIA executor, or consultant.
+
+Enum normalization:
+- object_type and work_type must resolve only to approved enum values;
+- free-text model output should be mapped to an enum only when the mapping is supported by evidence;
+- example:
+  - "реконструкция причала" -> object_type = berth, work_type = reconstruction;
+- if no reliable mapping exists, use unknown and mark needs_review when the field is important.
+
+List normalization and deduplication:
+- port and cargo_type are list fields and must be deduplicated after normalization;
+- repeated forms such as "морской порт Ростов-на-Дону", "порт Ростов-на-Дону", and "Ростов-на-Дону" should collapse to one normalized port value;
+- repeated cargo forms such as "зерно" and "зерновые грузы" should collapse when they refer to the same cargo class;
+- evidence_refs should be preserved and merged for compatible duplicate values.
+
+Conflict handling after normalization:
+- normalization should help distinguish true conflicts from compatible repeated evidence;
+- values are not conflicting when they represent different levels, for example total capacity versus cargo-specific capacity;
+- values may require needs_review when they represent competing total capacities, current versus planned capacity, or project capacity versus equipment capacity;
+- conflicting candidates should remain visible in candidates with resolution_note rather than being silently overwritten.
+
+
+16. ProjectCard Assembly
+
+Rules:
+- only valid card_evidence can fill ProjectCard fields;
+- if one high/medium valid evidence exists, fill field;
+- if multiple compatible evidence items exist, merge evidence_refs;
+- if values conflict, set field validation_status = needs_review and keep candidates;
+- if no evidence exists, value = null and confidence = missing;
+- ProjectCard.status is derived after all fields are processed.
+
+ProjectCard.status:
+- verified: most key fields are filled with valid high/medium evidence and no serious conflicts;
+- partial: some key fields are missing but no serious conflicts;
+- needs_review: conflicts, low confidence, or suspicious source bundle;
+- failed: no meaningful card can be assembled.
+
+Key fields for first stage:
+- project_name;
+- customer;
+- port;
+- object_location;
+- object_type;
+- work_type;
+- cargo_type or total_capacity/cargo_capacities when relevant.
+
+
+17. Output
+
+For each project save:
+- SourceChunks in Weaviate;
+- EvidenceItems in local storage/database;
+- ProjectCard in local storage/database;
+- AnswerEvidencePack in local storage/database;
+- validation log;
+- needs_review log.
+
+Storage model decision:
+- SourceChunks are stored as separate local SQLite rows and indexed in Weaviate;
+- EvidenceItems are stored as separate local SQLite rows;
+- ProjectCard is stored as one local SQLite row per announcement_id, with complex card fields stored as JSON field objects;
+- AnswerEvidencePack is stored as a project-level container, one local SQLite row per announcement_id;
+- AnswerEvidencePack topics are stored separately: one local SQLite row per announcement_id + topic.
+
+Recommended SQLite v1 tables:
+- source_chunks: one row = one source text chunk;
+- evidence_items: one row = one validated evidence item;
+- project_cards: one row = one project card;
+- answer_evidence_packs: one row = one project-level answer evidence container;
+- answer_evidence_pack_topics: one row = one topic inside one project's answer evidence pack.
+- llm_extraction_cache: one row = one cached LLM request/response keyed by request hash;
+- validation_errors: one row = one validation or extraction error that should be available for review/export;
+- review_issues: one row = one non-blocking manual-review issue or quality warning.
+
+AnswerEvidencePack storage semantics:
+- AnswerEvidencePack is logically one curated project-level package;
+- topic entries are separate physical rows because each topic has its own coverage_status, summary, evidence_refs, and notes;
+- downstream code may reconstruct the full AnswerEvidencePack object by loading the pack container and all topic rows for the same announcement_id;
+- evidence_refs inside topic rows should point to evidence_items, not duplicate full EvidenceItem objects.
+
+Hybrid storage risk mitigation:
+- SourceChunks are the source of truth for original text;
+- EvidenceItems are the source of truth for validated evidence;
+- ProjectCard is the source of truth for the final short card;
+- answer_evidence_packs plus answer_evidence_pack_topics are the source of truth for the curated answer package;
+- Weaviate is an index over SourceChunks, not a canonical data store;
+- full SourceChunk text must not be duplicated inside ProjectCard or AnswerEvidencePack topic rows;
+- full EvidenceItem objects must not be duplicated inside ProjectCard or AnswerEvidencePack; only evidence_refs should be stored there;
+- denormalized provenance fields inside EvidenceItems are allowed for review/export convenience, but SourceChunk remains canonical for text and chunk metadata;
+- all evidence_refs must be validated on write: referenced evidence_items must exist and must have the same announcement_id;
+- all EvidenceItems must reference an existing SourceChunk through source_id unless explicitly marked invalid and kept only in validation logs;
+- review/export code should assemble readable sheets from the normalized tables rather than dumping opaque JSON blobs as the only review surface;
+- schema changes to JSON field objects should be versioned or migrated explicitly so older stored cards/packs do not silently diverge from the current structure.
+
+Cache and log storage:
+- llm_extraction_cache is required when LLM extraction is enabled, because repeated runs must be reproducible and cost-controlled;
+- validation_errors should store invalid JSON, schema mismatch, missing quote, quote-not-found, invalid source_id/context_source_ids, normalization failures, and failed retries;
+- review_issues should store needs_review reasons, weak candidate pools, unresolved conflicts, suspicious source quality, and quality-gate findings;
+- validation_errors and review_issues are canonical local review logs, and export sheets should be generated from them.
+
+Recommended review exports:
+- project_cards sheet;
+- card_evidence sheet;
+- answer_evidence sheet;
+- answer_evidence_pack sheet;
+- source_chunks sheet or source_chunks_sample sheet;
+- validation_errors sheet;
+- review_issues sheet;
+- conflicts sheet.
+
+Minimum review export columns:
+
+project_cards sheet:
+- announcement_id
+- project_status
+- review_reasons
+- project_name_value
+- project_name_confidence
+- project_name_validation_status
+- project_name_resolution_note
+- customer_value
+- customer_confidence
+- customer_validation_status
+- customer_resolution_note
+- port_value
+- port_confidence
+- port_validation_status
+- port_resolution_note
+- object_location_value
+- object_location_confidence
+- object_location_validation_status
+- object_location_resolution_note
+- object_type_value
+- object_type_confidence
+- object_type_validation_status
+- object_type_resolution_note
+- work_type_value
+- work_type_confidence
+- work_type_validation_status
+- work_type_resolution_note
+- cargo_type_value
+- cargo_type_confidence
+- cargo_type_validation_status
+- cargo_type_resolution_note
+- total_capacity_raw
+- total_capacity_numeric_value
+- total_capacity_unit
+- total_capacity_period
+- total_capacity_confidence
+- total_capacity_validation_status
+- total_capacity_resolution_note
+- cargo_capacities_json
+- document_set_type
+
+card_evidence sheet:
+- evidence_id
+- announcement_id
+- field
+- source_id
+- file_id
+- document_type
+- document_role_rank
+- document_set_type
+- section_path
+- page_start
+- page_end
+- chunk_kind
+- extracted_value
+- normalized_value
+- quote
+- confidence
+- extraction_method
+- model_name
+- validation_status
+- validation_errors
+
+answer_evidence sheet:
+- evidence_id
+- announcement_id
+- topic
+- source_id
+- context_source_ids
+- file_id
+- document_type
+- document_role_rank
+- document_set_type
+- section_path
+- page_start
+- page_end
+- chunk_kind
+- brief
+- quote
+- confidence
+- importance
+- extraction_method
+- model_name
+- validation_status
+- validation_errors
+
+answer_evidence_pack sheet:
+- announcement_id
+- pack_status
+- topic
+- coverage_status
+- summary
+- evidence_refs
+- notes
+- global_notes
+
+source_chunks sheet or source_chunks_sample sheet:
+- source_id
+- announcement_id
+- file_id
+- file_name
+- document_type
+- document_role_rank
+- document_set_type
+- section_path
+- page_start
+- page_end
+- chunk_index
+- chunk_kind
+- extraction_source
+- topic_hint
+- text_quality_flags
+- text
+
+validation_errors sheet:
+- announcement_id
+- entity_type
+- entity_id
+- field_or_topic
+- source_id
+- file_id
+- validation_status
+- rule_code
+- error_message
+- extracted_value
+- normalized_value
+- quote
+
+review_issues sheet:
+- announcement_id
+- entity_type
+- entity_id
+- field_or_topic
+- issue_code
+- severity
+- issue_message
+- source_id
+- context_source_ids
+- document_type
+- document_role_rank
+- section_path
+- suggested_action
+
+conflicts sheet:
+- announcement_id
+- field_or_topic
+- candidate_rank
+- candidate_value
+- candidate_normalized_value
+- candidate_confidence
+- candidate_validation_status
+- is_selected
+- evidence_id
+- source_id
+- file_id
+- document_type
+- document_role_rank
+- section_path
+- resolution_note
+
+Export formatting rules:
+- arrays may be exported as JSON strings in tabular review files;
+- long quotes may be truncated in preview exports, but a full quote column should remain available in at least one export;
+- evidence_refs and validation_errors may be serialized as JSON arrays;
+- review exports should be deterministic so repeated runs are diff-friendly.
+
+
+18. Implementation Phases
+
+Implementation principle:
+- the new architecture is built on top of the current M7 pipeline, not as a disconnected parallel system;
+- each phase should be testable on small batches before wider rollout;
+- current working rule-based cleaning, normalization, capacity parsing, and conflict checks should be preserved unless explicitly replaced.
+
+What is reused from the current pipeline:
+- M4 link/title/url/context signals;
+- M5/M6 downloaded file storage, file paths, announcement_id/file_id linkage, and parsed text outputs;
+- current document classification signals and existing document_set_type / document_role_rank logic;
+- current text cleaning, OCR repair, normalization, validation, and export infrastructure where it already works.
+
+What is modified:
+- current document_fragments stop being treated as final evidence and become hint inputs for chunking and retrieval;
+- current broad keyword relevance layer is narrowed into field-oriented and topic-oriented retrieval;
+- current M7 review exports are replaced by card/evidence/conflict-oriented exports defined in this architecture.
+
+What is added:
+- SourceChunk builder;
+- Weaviate indexing over SourceChunks;
+- retrieval layer by card field and answer_evidence topic;
+- LLM extraction layer;
+- validator and normalizer after LLM;
+- ProjectCard assembler;
+- AnswerEvidencePack assembler.
+
+Phase 0. Integration map and input stabilization:
+- map the current M7 code paths that produce parsed full text, document metadata, and current document_fragments;
+- identify the exact insertion point where SourceChunk building should start;
+- confirm that announcement_id and file_id remain the only canonical project/document identifiers;
+- verify on a small batch that parsed text coverage is sufficient and that current document classification metadata is available for all candidate files.
+
+Phase 1. SourceChunk layer:
+- build SourceChunks from existing parsed texts first;
+- reuse current document_fragments only as hints for section importance, topic_hint, and chunk prioritization;
+- attach normalized metadata to every chunk;
+- export a SourceChunk review sample;
+- manually verify on a small batch that chunk boundaries, section_path, chunk_kind, and topic_hint are usable.
+
+Phase 2. Retrieval without LLM:
+- index SourceChunks in Weaviate;
+- implement retrieval for first-stage card fields using metadata-first ranking plus vector similarity;
+- implement retrieval for answer_evidence topics with recall-oriented ranking;
+- export retrieval candidate reviews for small batches;
+- verify manually that top candidates are semantically appropriate before enabling extraction.
+
+Phase 3. Card extraction and validation:
+- implement LLM extraction for first-stage card fields;
+- support strict local-model mode and richer cloud-model mode through the same validator;
+- implement validator and normalizer;
+- create card_evidence only from validated outputs;
+- test in small batches and compare extracted values with existing gold cards.
+
+Phase 4. ProjectCard assembly and conflict handling:
+- assemble the short ProjectCard;
+- preserve competing candidates, selected candidate, and resolution_note per field;
+- generate conflicts sheet and validation_errors sheet;
+- measure field-level quality on the gold review set;
+- do not widen the card schema at this stage.
+
+Phase 5. answer_evidence and AnswerEvidencePack:
+- implement answer_evidence extraction by normalized topic set;
+- assemble curated AnswerEvidencePack by topic with coverage_status and summaries;
+- export answer_evidence and answer_evidence_pack for manual review;
+- verify that the pack is useful for downstream answers and not just a dump of retrieved chunks.
+
+Phase 6. Integration into the production M7 flow:
+- wire the new chunking, retrieval, extraction, validation, and assembly layers into the current M7 execution flow;
+- keep explicit switches for:
+  - LLM enabled/disabled;
+  - local/cloud model mode;
+  - batch size and candidate limits;
+  - cache-only or review-only runs;
+- ensure the pipeline can be rerun safely on small project batches without resetting unrelated results.
+
+Phase 7. Quality gate and expansion decision:
+- rerun the agreed evaluation scope in controlled batches;
+- compare ProjectCard and AnswerEvidencePack against manual review outputs;
+- review unresolved conflicts and weak topics;
+- only after this decide whether to expand beyond the short card into fields such as berths, warehouses, rail, conveyor, or equipment.
+
+
+18A. Quality Gate v1
+
+Quality gate purpose:
+- code correctness is not sufficient for M7 acceptance;
+- results must be good enough to serve as knowledge-base material and downstream LLM context;
+- quality review must evaluate both technical validity and editorial usefulness.
+
+Evaluation stages:
+- small batch smoke test: 5-10 cases;
+- control sample: at least 30-50 cases with manual gold/review;
+- full available parsed scope batch;
+- regression check against previously known error classes.
+
+ProjectCard field quality targets on the control sample:
+- project_name: at least 90% correct or acceptable;
+- customer: at least 85% correct or acceptable;
+- port: at least 90% correct or acceptable;
+- object_location: at least 80% correct or acceptable;
+- object_type: at least 80% correct or acceptable;
+- work_type: at least 80% correct or acceptable;
+- cargo_type: at least 80% correct or acceptable;
+- total_capacity/cargo_capacities: at least 75% correct or acceptable.
+
+ProjectCard status targets:
+- at least 80% of cards should be verified or partial;
+- needs_review should normally stay at or below 20% unless source materials are genuinely ambiguous or incomplete;
+- failed should be used only when source materials are missing, unusable, or unrelated.
+
+AnswerEvidence quality targets:
+- at least 80% of retained answer_evidence items should be useful for the knowledge base;
+- at least 85% should have a semantically correct topic;
+- at least 90% should have valid source/quote linkage;
+- retained low_information/noise evidence should stay at or below 10%.
+
+Topic coverage expectations:
+- terminal projects should normally cover project_composition or technology plus card-level cargo/capacity when available;
+- berths, warehouses, rail, conveyor, equipment, vessels, and operational_limits are expected only when supported by source materials and relevant to the project;
+- service, dredging, port-wide, and non_typical projects should be evaluated against relevant topics rather than forced into a terminal schema.
+
+Stop-error classes:
+- wrong or neighboring-project documents drive card/evidence;
+- exclude_from_primary_profile appears in normal card_evidence or normal answer_evidence;
+- toc-only fragments become primary evidence;
+- port is extracted from irrelevant or low-priority context instead of project location evidence;
+- customer is confused with designer, contractor, EIA executor, or consultant;
+- equipment, pump, compressor, utility, waste, wastewater, or emissions capacity is accepted as project cargo/terminal capacity;
+- text/layout/OCR noise systematically enters retained answer_evidence;
+- evidence quotes cannot be traced back to SourceChunks.
+
+Manual review requirements:
+- unit tests validate mechanics, but cannot replace editorial review;
+- control sample review must include both ProjectCard fields and answer_evidence rows;
+- review exports must make it possible to inspect value, normalized_value, topic/field, quote, brief, source_id, context_source_ids, document metadata, validation_status, and review notes;
+- quality reports should summarize field-level accuracy, evidence usefulness, topic correctness, quote validity, needs_review reasons, and stop-error occurrences.
+
+Manual review rubric:
+- correct: the extracted value/topic/evidence matches the source and is suitable for the knowledge base without substantive correction;
+- acceptable: the result is not perfect, but it is materially usable and does not mislead downstream answers;
+- partial: the result captures part of the correct information but misses important detail or needs completion;
+- missing: the source contains relevant information but M7 failed to extract/retain it, or the source genuinely lacks the information and diagnostics confirm absence;
+- wrong: the extracted value/topic/evidence is substantively incorrect, misleading, from the wrong context, or from the wrong project;
+- needs_review: the result cannot be safely accepted automatically because of ambiguity, conflict, low confidence, weak source quality, or unresolved normalization.
+
+Quality gate consequences:
+- do not expand the ProjectCard schema beyond the first-stage fields until Quality Gate v1 is passed;
+- do not remove project_scope_type/profile_type compatibility layers until their removal criteria and this quality gate are satisfied;
+- do not remove project_profile_type from active behavior until its replacement criteria and this quality gate are satisfied;
+- if a field misses the target, first inspect retrieval, document classification, section_path, topic_hint, normalization, and validation before increasing context size or relaxing filters.
+
+
+19. Query-time Orchestration
+
+The new M7 architecture must support downstream LLM question answering about a specific project.
+This usage should be treated as a direct design goal of M7, not as a separate unrelated layer.
+
+Query-time orchestration principles:
+- the LLM should not be expected to discover and join multiple storage layers on its own;
+- the application layer must assemble one coherent context package before the model is called;
+- ProjectCard is the short factual skeleton;
+- AnswerEvidencePack is the curated thematic evidence layer;
+- SourceChunks remain the deep fallback layer for targeted additional retrieval.
+
+Canonical linkage:
+- announcement_id is the shared project key across ProjectCard, AnswerEvidencePack, EvidenceItem, and SourceChunk;
+- ProjectCard fields link to evidence through evidence_refs;
+- AnswerEvidencePack topic entries link to evidence through evidence_refs;
+- each EvidenceItem links to the originating SourceChunk through source_id;
+- SourceChunk carries the original text plus file/section/page provenance.
+
+Core query-time chain:
+- ProjectCard / AnswerEvidencePack
+  -> evidence_refs
+  -> EvidenceItem
+  -> source_id
+  -> SourceChunk
+
+Default downstream query flow for a project question:
+- Step 1. identify the target project by announcement_id;
+- Step 2. load ProjectCard from local storage/database;
+- Step 3. load AnswerEvidencePack from local storage/database;
+- Step 4. load the referenced EvidenceItems for the selected card fields and topics;
+- Step 5. if the user question is narrow or insufficiently covered by the curated package, run additional SourceChunk retrieval in Weaviate using:
+  - hard filter by announcement_id;
+  - optional topic-oriented retrieval;
+  - optional field-oriented retrieval;
+- Step 6. assemble one final context package for the LLM.
+
+Default context package for downstream LLM:
+- project identifier and project title;
+- short ProjectCard;
+- selected AnswerEvidencePack topics;
+- the referenced EvidenceItems with quotes and provenance;
+- optional extra SourceChunks only when the curated package is insufficient for the specific user question.
+
+Downstream usage rules:
+- the normal first-pass answer path should prefer ProjectCard + AnswerEvidencePack before raw SourceChunk retrieval;
+- raw SourceChunk retrieval should be used as a targeted deepening step, not as the default replacement for curated evidence;
+- EvidenceItem is the main bridge between the short card, the curated pack, and the underlying text chunks;
+- the vector store primarily holds SourceChunks, not the final ProjectCard;
+- ProjectCard and AnswerEvidencePack should remain in local storage/database as the structured outputs of M7.
+
+Design consequence:
+- the current M7 architecture already contains the necessary linking fields for this usage:
+  - announcement_id
+  - evidence_refs
+  - evidence_id
+  - source_id
+  - file_id
+  - section_path
+  - page_start/page_end
+- therefore no separate query-time identity model is required; the orchestration layer should reuse the M7 entities and links defined above.

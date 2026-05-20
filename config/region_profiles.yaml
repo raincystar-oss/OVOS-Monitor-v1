@@ -1,0 +1,244 @@
+regions:
+  "мурманская область":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://mpr.gov-murman.ru/open_min/notifications/"
+    entry_filters:
+      include_title_any:
+        - "уведомление о проведении общественных обсуждений"
+        - "уведомление о проведении общественного обсуждения"
+        - "общественных обсуждений"
+        - "оценки воздействия на окружающую среду"
+        - "объект государственной экологической экспертизы"
+      exclude_title_any:
+        - "проверочн"
+        - "надзор"
+        - "памятка"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "ленинградская область":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://kpr.lenobl.ru/ru/deiatelnost/obshestvennye-obsuzhdeniya-planiruemoj-hozyajstvennoj-i-inoj-deyatelno/2025-god/"
+      - "https://kpr.lenobl.ru/ru/deiatelnost/obshestvennye-obsuzhdeniya-planiruemoj-hozyajstvennoj-i-inoj-deyatelno/2026-god/"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "ямало-ненецкий автономный округ":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://dprr.yanao.ru/activity/17003/"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "камчатский край":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://kamgov.ru/minprir/current_activities/uvedomlenia-o-provedenii-obsestvennyh-obsuzdenij-v-ramkah-ocenki-vozdejstvia-na-okruzausuu-sredu"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "приморский край":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://primorsky.ru/authorities/executive-agencies/departments/forestry/uvedomleniya-ob-obshchestvennykh-obsuzhdeniyakh-upravleniya-prirodnykh-resursov.php"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+        - "оценки воздействия на окружающую среду"
+        - "включая материалы оценки воздействия на окружающую среду"
+      exclude_title_any:
+        - "досудебное обжалование"
+        - "о завершении государственной экологической экспертизы"
+        - "лимитов и квот"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "санкт-петербург":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://www.gov.spb.ru/gov/otrasl/ecology/opovesheniya-o-nachale-obshestvennyh-obsuzhdenij/"
+    entry_filters:
+      include_title_any:
+        - "уведомление о проведении общественных обсуждений"
+        - "объект государственной экологической экспертизы"
+        - "оценки воздействия на окружающую среду"
+      exclude_title_any:
+        - "пример заполнения"
+        - "согласие"
+        - "типовой шаблон"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "краснодарский край":
+    resolver: "registry_detail_pages"
+    start_urls:
+      - "https://mpr.krasnodar.ru/activity/gosudarstvennaya-ekologicheskaya-ekspertiza-gee/informirovanie-obshchestvennosti/reestr-uvedomleniy-o-provedenii-obshchestvennykh-obsuzhdeniy"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+        - "включая предварительные материалы оценки воздействия на окружающую среду"
+      exclude_title_any:
+        - "лимиты и квоты добычи"
+        - "лимиты добычи"
+        - "охотничьих ресурсов"
+        - "доклада о правоприменительной практике"
+        - "проекта приказа"
+    detail_page:
+      materials_text_any:
+        - "информация о размещении объекта обсуждений в сети интернет"
+        - "место размещения объекта общественных обсуждений"
+        - "ссылка на объект общественного обсуждения"
+        - "материалы"
+
+  "ростовская область":
+    resolver: "registry_detail_pages"
+    start_urls:
+      - "https://xn--d1ahaoghbejbc5k.xn--p1ai/activity/23596/"
+    entry_filters:
+      include_title_any:
+        - "уведомление об организации и проведении общественных обсуждений"
+        - "уведомление о проведении общественных обсуждений"
+        - "общественных обсуждений"
+    detail_page:
+      materials_text_any:
+        - "скачать"
+        - "уведомление"
+
+  "севастополь":
+    resolver: "registry_detail_pages"
+    start_urls:
+      - "https://spn.sev.gov.ru/deyatelnost/obshchestvennye-obsuzhdeniya/"
+    entry_filters:
+      include_title_any:
+        - "объект общественных обсуждений"
+        - "объект государственной экологической экспертизы"
+        - "объект экспертизы"
+        - "общественных обсуждений"
+    detail_page:
+      materials_text_any:
+        - "скачать"
+        - "материалы"
+        - "документы"
+        - "опросный лист"
+
+  "астраханская область":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://nat.astrobl.ru/documents/reestr-materialov-obshhestvennyx-obsuzdenii"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+        - "объект"
+      exclude_title_any:
+        - "просмотреть"
+        - "проект лимита"
+        - "квоты добычи"
+    file_extensions:
+      - ".doc"
+      - ".docx"
+      - ".pdf"
+
+  "хабаровский край":
+    resolver: "registry_blocks"
+    start_urls:
+      - "https://khv27.ru/administration/structural-units/ecology/obshchestvennye-obsuzhdeniya/"
+    block_markers:
+      - "общественные обсуждения объектов экологической экспертизы"
+      - "уведомление"
+      - "экологической экспертизы"
+    materials_link_any:
+      - "овос"
+      - "материалы"
+      - "опросный лист"
+      - "проектная документация"
+      - "пз"
+
+  "калининградская область":
+    resolver: "registry_blocks"
+    start_urls:
+      - "https://minprirody.gov39.ru/dokumenty/docs/obshchestvennoe-obsuzhdenie/"
+    block_markers:
+      - "уведомление о проведении общественных обсуждений"
+    materials_link_any:
+      - "материалы"
+      - "объект обсуждения"
+
+  "красноярский край":
+    resolver: "flat_bulletin"
+    start_urls:
+      - "https://www.admkrsk.ru/citytoday/ecology/Pages/inform.aspx"
+    bulletin:
+      split_by_date_regex: "\\d{2}\\.\\d{2}\\.\\d{4}"
+      include_text_any:
+        - "уведомление о проведении"
+        - "общественных обсуждений"
+      materials_text_any:
+        - "материалы доступны"
+        - "скачивани"
+
+  "сахалинская область":
+    resolver: "flat_bulletin"
+    start_urls:
+      - "https://ecology.sakhalin.gov.ru/environmental-protection/74-uvedomlenija-o-provedenii-obschestvennyh-obsuzhdenij-materialov-ocenki-vozdejstvija-na-okruzhajuschuju-sredu.html"
+    bulletin:
+      split_by_date_regex: "\\d{2}\\.\\d{2}\\.\\d{4}"
+      include_text_any:
+        - "общественных обсуждений"
+        - "материалов оценки воздействия на окружающую среду"
+        - "объекту государственной экологической экспертизы"
+      materials_text_any:
+        - "ссылка на объект общественного обсуждения"
+        - "ссылка на материалы"
+        - "cloud.mail.ru"
+        - "disk.yandex"
+        - "disk.360.yandex"
+
+  "архангельская область":
+    resolver: "notice_file_list"
+    start_urls:
+      - "https://office.dvinaland.ru/~0tBD8"
+      - "https://office.dvinaland.ru/~OmV2C"
+    entry_filters:
+      include_title_any:
+        - "уведомление"
+        - "общественных обсуждений"
+        - "слушаний"
+        - "внутренних морских водах"
+        - "обоснование хозяйственной деятельности"
+      exclude_title_any:
+        - "охотнич"
+        - "квот"
+        - "лимит"
+    file_extensions:
+      - ".pdf"
+      - ".doc"
+      - ".docx"

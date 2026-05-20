@@ -1,0 +1,296 @@
+version: "m7_v2_retrieval_queries_v1"
+
+card_fields:
+  project_name:
+    mode: "code_first"
+    queries:
+      - id: "project_name_object"
+        text: "наименование объекта намечаемой деятельности название проектируемого объекта"
+      - id: "project_name_title"
+        text: "название проекта проектная документация на объект"
+    target_categories:
+      - "title_page"
+      - "project_composition"
+    negative_contexts: []
+
+  customer:
+    queries:
+      - id: "customer_owner"
+        text: "кто является заказчиком застройщиком или инициатором проекта"
+      - id: "customer_section"
+        text: "сведения о заказчике застройщике инициаторе намечаемой деятельности"
+      - id: "customer_title_page"
+        text: "заказчик технический заказчик на титульном листе"
+    target_categories:
+      - "title_page"
+      - "customer_section"
+      - "intro_section"
+    negative_contexts:
+      - "designer"
+      - "eia_developer"
+      - "contractor"
+      - "surveyor"
+
+  port:
+    queries:
+      - id: "port_water_area"
+        text: "акватория морского порта порт где расположен объект"
+      - id: "port_location"
+        text: "в каком морском порту расположен объект намечаемой деятельности"
+      - id: "port_territory"
+        text: "территория морского порта район причала порт"
+      - id: "port_multi_activity_area"
+        text: "в каких морских портах акваториях осуществляется деятельность перечень портов деятельности"
+    target_categories:
+      - "title_page"
+      - "object_location"
+      - "intro_section"
+    negative_contexts:
+      - "port_rules"
+      - "regional_background"
+      - "control_point"
+
+  object_location:
+    queries:
+      - id: "location_project_site"
+        text: "где расположен проектируемый объект место реализации площадка строительства"
+      - id: "location_object_address"
+        text: "адрес объекта земельный участок кадастровый номер площадка строительства"
+      - id: "location_activity"
+        text: "место реализации намечаемой хозяйственной деятельности"
+      - id: "location_land_water"
+        text: "земельный участок акватория район проектирования объект расположен"
+    target_categories:
+      - "object_location"
+      - "title_page"
+      - "intro_section"
+    negative_contexts:
+      - "control_point"
+      - "oopt"
+      - "nvos_object"
+      - "sanitary_zone"
+      - "regional_background"
+
+  object_type:
+    queries:
+      - id: "object_type_title_identity"
+        text: "наименование объекта название проекта титульный лист причал терминал перегрузочный комплекс логистический комплекс"
+      - id: "object_type_main"
+        text: "какой объект строится реконструируется или эксплуатируется терминал причал склад комплекс"
+      - id: "object_type_project_composition"
+        text: "состав проекта проектируемые сооружения назначение объекта"
+      - id: "object_type_infrastructure"
+        text: "портовая инфраструктура гидротехническое сооружение дноуглубительная акватория"
+      - id: "object_type_service"
+        text: "бункеровка снабжение судов судовое топливо рейдовая перегрузка борт-борт танкер-челнок"
+    enum_values:
+      - value: "terminal_complex"
+        ru: "терминал или перегрузочный комплекс"
+      - value: "berth"
+        ru: "причал"
+      - value: "cargo_front"
+        ru: "грузовой фронт, линия отгрузки или погрузочно-разгрузочный фронт"
+      - value: "warehouse_or_storage"
+        ru: "склад, резервуар, силос или иное хранилище"
+      - value: "rail_infrastructure"
+        ru: "железнодорожная инфраструктура"
+      - value: "conveyor_infrastructure"
+        ru: "конвейерная или транспортерная инфраструктура"
+      - value: "logistics_center"
+        ru: "логистический или распределительный центр"
+      - value: "dredging_area"
+        ru: "дноуглубительная акватория или участок дноуглубления"
+      - value: "hydrotechnical_structure"
+        ru: "гидротехническое сооружение"
+      - value: "bunkering_or_ship_supply"
+        ru: "бункеровка или снабжение судов"
+      - value: "port_service_activity"
+        ru: "сервисная портовая деятельность"
+      - value: "port_wide_infrastructure"
+        ru: "общепортовая инфраструктура"
+      - value: "shore_protection"
+        ru: "берегоукрепительное или берегозащитное сооружение"
+      - value: "non_typical"
+        ru: "нетипичный для карточки объект"
+      - value: "unknown"
+        ru: "не определено"
+    target_categories:
+      - "project_composition"
+      - "technology"
+      - "object_location"
+    negative_contexts:
+      - "local_equipment_only"
+      - "environmental_noise"
+
+  work_type:
+    queries:
+      - id: "work_type_construction"
+        text: "вид строительства новое строительство строительство объекта строительство логистического комплекса строительство терминала строительство причала реконструкция модернизация техническое перевооружение"
+      - id: "work_type_capacity"
+        text: "увеличение мощности расширение мощности развитие производительности"
+      - id: "work_type_current_activity"
+        text: "обоснование хозяйственной деятельности эксплуатация текущая деятельность план ЛАРН ПЛАРН МЛРН"
+      - id: "work_type_dredging"
+        text: "поддержание проектных глубин эксплуатационное дноуглубление ремонтное дноуглубление"
+    enum_values:
+      - value: "new_construction"
+        ru: "новое строительство"
+      - value: "reconstruction"
+        ru: "реконструкция, модернизация или техническое перевооружение"
+      - value: "capacity_expansion"
+        ru: "увеличение или расширение мощности"
+      - value: "current_activity"
+        ru: "обоснование текущей хозяйственной деятельности или планы ЛАРН/ПЛАРН/МЛРН"
+      - value: "dredging_maintenance"
+        ru: "поддержание проектных глубин или эксплуатационное дноуглубление"
+      - value: "unknown"
+        ru: "не определено"
+    target_categories:
+      - "project_composition"
+      - "title_page"
+      - "technology"
+    negative_contexts: []
+
+  cargo_type:
+    queries:
+      - id: "cargo_nomenclature"
+        text: "номенклатура грузов виды перегружаемых грузов"
+      - id: "cargo_operations"
+        text: "прием хранение перегрузка отгрузка грузов продукция"
+      - id: "cargo_table"
+        text: "таблица грузооборота грузы продукция номенклатура"
+    target_categories:
+      - "cargo"
+      - "capacity"
+      - "technology"
+      - "table"
+    negative_contexts:
+      - "waste"
+      - "pollutants"
+      - "construction_materials"
+      - "equipment"
+
+  total_capacity:
+    queries:
+      - id: "capacity_design"
+        text: "проектная мощность грузооборот производительность объекта в год"
+      - id: "capacity_units"
+        text: "млн тонн в год тыс тонн в год TEU ДФЭ контейнеров в год"
+      - id: "capacity_terminal"
+        text: "мощность терминала перегрузочного комплекса грузового района"
+    target_categories:
+      - "capacity"
+      - "cargo"
+      - "table"
+    negative_contexts:
+      - "equipment_capacity"
+      - "pump_capacity"
+      - "compressor_capacity"
+      - "crane_capacity"
+
+  cargo_capacities:
+    queries:
+      - id: "cargo_capacity_by_type"
+        text: "мощность по видам грузов грузооборот по номенклатуре грузов"
+      - id: "cargo_capacity_table"
+        text: "таблица грузооборота по грузам мощность груз тонн TEU ДФЭ"
+    target_categories:
+      - "capacity"
+      - "cargo"
+      - "table"
+    negative_contexts:
+      - "equipment_capacity"
+      - "waste"
+      - "pollutants"
+
+answer_topics:
+  project_composition:
+    queries:
+      - id: "composition_facilities"
+        text: "состав проекта проектируемые сооружения основные проектные решения"
+      - id: "composition_includes"
+        text: "проектом предусматривается в состав объекта входят"
+
+  technology:
+    queries:
+      - id: "technology_operations"
+        text: "технологическая схема приема хранения перегрузки отгрузки грузов"
+      - id: "technology_process"
+        text: "описание технологического процесса основные технологические решения"
+
+  berths:
+    queries:
+      - id: "berth_characteristics"
+        text: "характеристики причала длина глубина отметка дна швартовка"
+      - id: "berth_structure"
+        text: "конструкция причальной стенки гидротехническое сооружение причал"
+
+  warehouses:
+    queries:
+      - id: "warehouse_storage"
+        text: "склад резервуар силос элеватор хранение емкость хранилище"
+      - id: "warehouse_capacity"
+        text: "характеристики склада емкость хранения объем резервуаров"
+
+  rail:
+    queries:
+      - id: "rail_access"
+        text: "железнодорожные пути подъездной путь вагоны железнодорожная инфраструктура"
+      - id: "rail_operations"
+        text: "подача вагонов выгрузка вагонов железнодорожная эстакада"
+
+  conveyor:
+    queries:
+      - id: "conveyor_lines"
+        text: "конвейер транспортер галерея линия отгрузки ленточный конвейер"
+      - id: "conveyor_loading"
+        text: "подача груза на водный транспорт отгрузочная линия перегружатель"
+
+  equipment:
+    queries:
+      - id: "equipment_main"
+        text: "основное технологическое оборудование краны насосы погрузчики перегружатели"
+      - id: "equipment_mechanisms"
+        text: "механизмы приемное устройство отгрузочное устройство судопогрузочная машина"
+
+  vessels:
+    queries:
+      - id: "vessel_design"
+        text: "расчетное судно тип судна дедвейт осадка длина ширина"
+      - id: "vessel_handling"
+        text: "суда принимаемые к обслуживанию танкер сухогруз контейнеровоз"
+
+  operational_limits:
+    queries:
+      - id: "limits_operation"
+        text: "ограничения эксплуатации режим работы условия эксплуатации ограничения по осадке"
+      - id: "limits_navigation"
+        text: "навигационный период ледовые условия штормовые ограничения"
+
+  existing_infrastructure:
+    queries:
+      - id: "existing_facilities"
+        text: "существующие сооружения существующая инфраструктура действующий объект"
+      - id: "existing_use"
+        text: "использование существующих причалов складов инженерных сетей"
+
+  service_activity:
+    queries:
+      - id: "service_bunkering"
+        text: "бункеровка снабжение судов рейдовая перегрузка судно судно"
+      - id: "service_current"
+        text: "обоснование хозяйственной деятельности текущая эксплуатация"
+
+  dredging:
+    queries:
+      - id: "dredging_works"
+        text: "дноуглубительные работы поддержание проектных глубин"
+      - id: "dredging_volume"
+        text: "объем выемки грунта площадь дноуглубления отметка дна"
+
+  environmental_context:
+    queries:
+      - id: "environmental_project_context"
+        text: "экологическое обоснование содержит сведения о проектируемом объекте"
+      - id: "environmental_activity_context"
+        text: "описание хозяйственной деятельности в материалах оценки воздействия"

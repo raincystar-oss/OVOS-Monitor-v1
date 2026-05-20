@@ -1,0 +1,132 @@
+[
+  {
+    "evidence_id": "sample_ev_001_project_name",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_001",
+    "field": "project_name",
+    "quote": "Реконструкция зернового терминала в морском порту Азов",
+    "extracted_value": "Реконструкция зернового терминала в морском порту Азов",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_customer",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_001",
+    "field": "customer",
+    "quote": "Заказчик: ООО \"Пример Терминал\"",
+    "extracted_value": "ООО \"Пример Терминал\"",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_port",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_002",
+    "field": "port_or_location",
+    "quote": "Объект расположен в границах морского порта Азов.",
+    "extracted_value": "Азов",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_object_type",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_002",
+    "field": "object_type",
+    "quote": "терминального комплекса для перевалки зерновых грузов",
+    "extracted_value": "terminal_complex",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_work_type",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_002",
+    "field": "work_type",
+    "quote": "Проектом предусматривается реконструкция существующего терминального комплекса",
+    "extracted_value": "reconstruction",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_cargo",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_002",
+    "field": "cargo_type",
+    "quote": "перевалки зерновых грузов",
+    "extracted_value": ["зерновые грузы"],
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_001_capacity",
+    "project_id": "sample_terminal_001",
+    "source_id": "sample_001_chunk_003",
+    "field": "total_capacity",
+    "quote": "Проектная мощность терминала после реконструкции составит 1,2 млн тонн зерновых грузов в год.",
+    "extracted_value": "1200 тыс. т/год",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_project_name",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_001",
+    "field": "project_name",
+    "quote": "Выполнение ремонтного дноуглубления на подходном канале морского порта Темрюк",
+    "extracted_value": "Выполнение ремонтного дноуглубления на подходном канале морского порта Темрюк",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_customer",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_001",
+    "field": "customer",
+    "quote": "Заказчик: ФГУП \"Росморпорт\"",
+    "extracted_value": "ФГУП \"Росморпорт\"",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_port",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_002",
+    "field": "port_or_location",
+    "quote": "Работы выполняются в акватории морского порта Темрюк",
+    "extracted_value": "Темрюк",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_object_type",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_002",
+    "field": "object_type",
+    "quote": "поддержание проектных глубин подходного канала",
+    "extracted_value": "dredging_area",
+    "confidence": "high",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_work_type",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_002",
+    "field": "work_type",
+    "quote": "Работы выполняются в акватории морского порта Темрюк и направлены на поддержание проектных глубин",
+    "extracted_value": "current_activity",
+    "confidence": "medium",
+    "validation_status": "valid"
+  },
+  {
+    "evidence_id": "sample_ev_002_no_cargo",
+    "project_id": "sample_dredging_001",
+    "source_id": "sample_002_chunk_002",
+    "field": "cargo_type",
+    "quote": "Перевалка грузов проектом не предусматривается.",
+    "extracted_value": [],
+    "confidence": "not_applicable",
+    "validation_status": "valid"
+  }
+]

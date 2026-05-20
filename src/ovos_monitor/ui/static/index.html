@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OVOS Monitor UI</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="page">
+    <section class="panel hero-panel">
+      <div class="hero-head">
+        <div>
+          <h1>OVOS Monitor</h1>
+          <p class="panel-note">Операционная панель для свежих уведомлений, материалов и ручной доработки ссылок.</p>
+        </div>
+        <button id="refreshStatus">Обновить статус</button>
+      </div>
+      <div id="statusError" class="alert alert-error" hidden></div>
+      <div id="statusInfo" class="status-band">Загрузка статуса...</div>
+      <div id="countsGrid" class="counts-grid"></div>
+      <div class="summary-grid">
+        <section class="summary-card">
+          <h2>Последний обход OVOS</h2>
+          <div id="crawlSummaryBox" class="summary-body"></div>
+        </section>
+        <section class="summary-card">
+          <h2>Последняя загрузка материалов</h2>
+          <div id="downloadSummaryBox" class="summary-body"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Вопрос к базе</h2>
+      <p class="panel-note">Поиск идет по уже извлеченным текстам документов. Чем конкретнее вопрос, тем полезнее результат.</p>
+      <div class="row">
+        <input id="questionInput" placeholder="Например: Какие проекты содержат терминальную инфраструктуру?" />
+        <button id="askBtn">Спросить</button>
+      </div>
+      <div id="answerBox" class="text-box muted-box">Ответ появится здесь.</div>
+      <div id="sourcesBox" class="sources-list"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Краткий обзор проектов</h2>
+      <p class="panel-note">Число слева задает, сколько релевантных проектов брать в сводный обзор.</p>
+      <div class="row">
+        <input id="summaryLimit" type="number" value="20" min="1" max="100" />
+        <button id="summaryBtn">Сформировать обзор</button>
+      </div>
+      <div id="summaryBox" class="text-box muted-box">Обзор появится здесь.</div>
+      <div id="projectsBox" class="table-wrap"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Ручная доработка ссылок на материалы</h2>
+      <p class="panel-note">
+        Верхняя таблица показывает свежие кейсы из последнего актуального обхода. Нижняя таблица показывает недавний хвост без найденной ссылки,
+        который еще имеет смысл добирать в пределах окна доступности материалов и дополнительного резерва по времени.
+      </p>
+      <div class="row">
+        <input id="manualQueueLimit" type="number" value="50" min="1" max="500" />
+        <button id="manualQueueBtn">Обновить очереди</button>
+      </div>
+      <div id="manualQueueMeta" class="status-band">Очереди загружаются...</div>
+
+      <section class="queue-section">
+        <div class="queue-head">
+          <h3>Материалы не совпадают с проектом</h3>
+          <div id="mismatchQueueMeta" class="queue-meta"></div>
+        </div>
+        <div id="mismatchQueueBox" class="table-wrap"></div>
+      </section>
+
+      <section class="queue-section">
+        <div class="queue-head">
+          <h3>Свежие кейсы без ссылки</h3>
+          <div id="freshQueueMeta" class="queue-meta"></div>
+        </div>
+        <div id="freshQueueBox" class="table-wrap"></div>
+      </section>
+
+      <section class="queue-section">
+        <div class="queue-head">
+          <h3>Недавний хвост без ссылки</h3>
+          <div id="recentQueueMeta" class="queue-meta"></div>
+        </div>
+        <div id="recentQueueBox" class="table-wrap"></div>
+      </section>
+
+      <div class="manual-form">
+        <h3>Ручная обработка кейса</h3>
+        <p class="panel-note">
+          Можно либо сохранить найденную ссылку и сразу поставить кейс в скачивание, либо зафиксировать, что ссылка вручную не найдена.
+        </p>
+        <div class="row">
+          <input id="manualAnnouncementId" type="number" min="1" placeholder="ID уведомления" />
+          <input id="manualMaterialsUrl" placeholder="Ссылка на материалы" />
+        </div>
+        <div class="row">
+          <input id="manualReviewComment" placeholder="Комментарий ручной проверки" />
+        </div>
+        <div class="row">
+          <button id="manualSaveBtn">Сохранить ссылку и поставить в скачивание</button>
+          <button id="manualNotFoundBtn" class="secondary-button">Ссылка не найдена</button>
+        </div>
+        <div id="manualSaveBox" class="text-box muted-box">Результат ручной обработки появится здесь.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js" charset="utf-8"></script>
+</body>
+</html>
